@@ -36,7 +36,9 @@
       "Bash(python3 -c \"import json,glob,tempfile,os; p=os.path.join\\(tempfile.gettempdir\\(\\),'recon.json'\\); print\\(json.dumps\\(json.load\\(open\\(p\\)\\),indent=1\\)\\) if os.path.exists\\(p\\) else print\\('NO FILE'\\)\")",
       "Bash(php -l app/Services/PaymentService.php)",
       "Bash(php -l bootstrap/app.php)",
-      "Bash(echo \"exit: $?\")"
+      "Bash(echo \"exit: $?\")",
+      "Bash(grep -n \"sales-orders/\\\\${o.id}\\\\|:href=\" resources/js/pages/sales-orders/Index.vue)",
+      "Bash(php -l app/Http/Controllers/SalesOrderController.php)"
     ],
     "additionalDirectories": [
       "\\tmp"

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Bill;
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Services\DocumentPdfService;
 use App\Services\PaymentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -110,6 +111,57 @@ class PaymentController extends Controller
             'openDocs'          => $openDocs,
             'unallocatedAmount' => $payment->unallocated_amount,
         ]);
+    }
+
+    /**
+     * Printable receipt (money in) or payment voucher (money out).
+     */
+    public function print(Request $request, Payment $payment, DocumentPdfService $pdf): \Symfony\Component\HttpFoundation\Response
+    {
+        $this->authorise($request, $payment);
+
+        $payment->load(['contact', 'allocations.allocatable']);
+        $company = $request->user()->currentCompany;
+
+        // Flatten each allocation's document so the view stays free of type checks.
+        $payment->allocations->each(function ($alloc) {
+            $doc = $alloc->allocatable;
+            $alloc->document_number = $doc?->invoice_number ?? $doc?->bill_number ?? '—';
+            $alloc->document_date   = $doc?->issue_date ? \Illuminate\Support\Carbon::parse($doc->issue_date)->format('d M Y') : '—';
+            $alloc->document_total  = $doc?->total !== null ? (float) $doc->total : null;
+        });
+
+        $isReceipt = $payment->type === 'receipt';
+
+        return $pdf->streamInline('payments.receipt', [
+            'payment'       => $payment,
+            'company'       => $company,
+            'logoSrc'       => $pdf->logoDataUri($company->logo_path),
+            'docType'       => $isReceipt ? 'RECEIPT' : 'PAYMENT VOUCHER',
+            'partyLabel'    => $isReceipt ? 'Received From' : 'Paid To',
+            'methodLabel'   => ucwords(str_replace('_', ' ', (string) $payment->method)),
+            'unallocated'   => round((float) $payment->unallocated_amount, 2),
+            'amountInWords' => $this->amountInWords((float) $payment->amount),
+        ], "{$payment->payment_number}.pdf");
+    }
+
+    /** "Four thousand five hundred kwacha and 50 ngwee" — blank if intl is unavailable. */
+    private function amountInWords(float $amount): ?string
+    {
+        if (! class_exists(\NumberFormatter::class)) {
+            return null;
+        }
+
+        $formatter = new \NumberFormatter('en', \NumberFormatter::SPELLOUT);
+        $kwacha    = (int) floor($amount);
+        $ngwee     = (int) round(($amount - $kwacha) * 100);
+
+        $words = ucfirst($formatter->format($kwacha)) . ' kwacha';
+        if ($ngwee > 0) {
+            $words .= ' and ' . $formatter->format($ngwee) . ' ngwee';
+        }
+
+        return $words;
     }
 
     /**

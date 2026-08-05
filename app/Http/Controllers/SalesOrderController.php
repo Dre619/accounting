@@ -74,14 +74,12 @@ class SalesOrderController extends Controller
         $salesOrder->load(['contact', 'items.account:id,code,name', 'items.taxRate:id,name,rate']);
         $company = $request->user()->currentCompany;
 
-        // An accepted/invoiced order reads as a Sales Order; an open one as a Quotation.
-        $isQuote = in_array($salesOrder->status, ['draft', 'sent']);
-
         return $pdf->streamInline('orders.print', [
             'order'      => $salesOrder,
             'company'    => $company,
             'logoSrc'    => $pdf->logoDataUri($company->logo_path),
-            'docType'    => $isQuote ? 'QUOTATION' : 'SALES ORDER',
+            // Always presented as a Quotation, whatever stage the order has reached.
+            'docType'    => 'QUOTATION',
             'number'     => $salesOrder->order_number,
             'partyLabel' => 'Prepared For',
             'meta'       => array_filter([

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { ArrowDownCircle, ArrowUpCircle, PlusCircle, Trash2 } from 'lucide-vue-next';
+import { ArrowDownCircle, ArrowUpCircle, PlusCircle, Printer, Trash2 } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -128,6 +128,12 @@ function destroy() {
                         @click="showAllocatePanel = !showAllocatePanel">
                         <PlusCircle class="h-4 w-4 mr-1.5" />
                         Allocate
+                    </Button>
+                    <Button variant="outline" as-child>
+                        <a :href="`/payments/${payment.id}/print`" target="_blank">
+                            <Printer class="h-4 w-4 mr-1.5" />
+                            {{ payment.type === 'receipt' ? 'Receipt' : 'Voucher' }}
+                        </a>
                     </Button>
                     <Button variant="outline" as-child>
                         <Link :href="payments.index.url()">← Back</Link>

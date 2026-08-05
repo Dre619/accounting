@@ -97,10 +97,10 @@ function fmt(v: string | number) {
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            <TableRow v-for="o in props.orders.data" :key="o.id">
-                                <TableCell class="font-medium">
-                                    <Link :href="`/purchase-orders/${o.id}`" class="hover:underline">{{ o.po_number }}</Link>
-                                </TableCell>
+                            <TableRow v-for="o in props.orders.data" :key="o.id"
+                                class="cursor-pointer hover:bg-muted/50"
+                                @click="router.get(`/purchase-orders/${o.id}`)">
+                                <TableCell class="font-mono font-semibold">{{ o.po_number }}</TableCell>
                                 <TableCell>{{ o.contact?.name ?? '—' }}</TableCell>
                                 <TableCell><Badge :variant="statusVariant[o.status]" class="capitalize">{{ o.status }}</Badge></TableCell>
                                 <TableCell class="text-muted-foreground">{{ o.order_date }}</TableCell>
