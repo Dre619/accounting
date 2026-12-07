@@ -70,28 +70,38 @@ class BillingController extends Controller
             'cycle'     => ['required', 'in:monthly,annual'],
             'months'    => ['required', 'integer', 'min:1', 'max:12'],
             'reference' => ['required', 'string', 'max:100'],
-            'amount'    => ['required', 'numeric'],
         ]);
 
         $company = $request->user()->currentCompany;
         $plan    = SubscriptionPlan::findOrFail($validated['plan_id']);
 
-        // Verify with Lenco
-        $transaction = $this->lenco->verify($validated['reference']);
+        // A reference is only ever good for one activation.
+        if (SubscriptionPayment::where('reference', $validated['reference'])->exists()) {
+            return back()->withErrors(['reference' => 'This payment has already been applied to a subscription.']);
+        }
+
+        // Priced here, not taken from the request: the browser must not be able to
+        // decide what a plan costs.
+        $months = $validated['cycle'] === 'annual' ? 12 : (int) $validated['months'];
+        $amount = $validated['cycle'] === 'annual'
+            ? (float) $plan->price_annual
+            : (float) $plan->price_monthly * $months;
+
+        // Verify with Lenco, for this exact amount
+        $transaction = $this->lenco->verifyPayment($validated['reference'], $amount, $plan->currency ?? 'ZMW');
 
         if (! $transaction) {
             return back()->withErrors(['reference' => 'Payment could not be verified with Lenco. Please try again or contact support.']);
         }
 
         // Activate subscription
-        $months       = $validated['cycle'] === 'annual' ? 12 : (int) $validated['months'];
         $subscription = $this->activateSubscription($company->id, $plan, $validated['cycle'], $months);
 
         SubscriptionPayment::create([
             'company_id'      => $company->id,
             'subscription_id' => $subscription->id,
             'plan_id'         => $plan->id,
-            'amount'          => $validated['amount'],
+            'amount'          => $amount,
             'billing_cycle'   => $validated['cycle'],
             'months'          => $months,
             'method'          => 'online',
