@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { Building2 } from 'lucide-vue-next';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import Heading from '@/components/Heading.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
@@ -25,13 +25,7 @@ interface Company {
     invoice_prefix: string;
     tax_regime: string;
     logo_path: string | null;
-    vsdc_url: string | null;
-    vsdc_bhf_id: string | null;
-    vsdc_dvc_srl_no: string | null;
-    vsdc_initialized: boolean;
-    vsdc_sdc_id: string | null;
-    vsdc_mrc_no: string | null;
-    vsdc_mode: 'direct' | 'bridge';
+
     bank_name: string | null;
     bank_account_name: string | null;
     bank_account_number: string | null;
@@ -48,6 +42,9 @@ const mobileMoneyProviders = ['MTN MoMo', 'Airtel Money', 'Zamtel Kwacha'];
 
 const props = defineProps<{ company: Company }>();
 
+const page = usePage();
+const hasZra = computed(() => ((page.props.planFeatures as string[]) ?? []).includes('zra_vsdc'));
+
 const form = useForm({
     name:               props.company.name,
     tpin:               props.company.tpin ?? '',
@@ -60,9 +57,7 @@ const form = useForm({
     invoice_prefix:     props.company.invoice_prefix ?? 'INV-',
     tax_regime:         props.company.tax_regime ?? 'standard',
     logo:               null as File | null,
-    vsdc_url:           props.company.vsdc_url ?? '',
-    vsdc_bhf_id:        props.company.vsdc_bhf_id ?? '',
-    vsdc_dvc_srl_no:    props.company.vsdc_dvc_srl_no ?? '',
+
     bank_name:             props.company.bank_name ?? '',
     bank_account_name:     props.company.bank_account_name ?? '',
     bank_account_number:   props.company.bank_account_number ?? '',
@@ -298,56 +293,12 @@ function submit() {
                         </div>
                     </div>
 
-                    <Separator />
-
-                    <!-- ZRA Smart Invoice (VSDC) -->
-                    <div class="space-y-4">
-                        <div>
-                            <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">ZRA Smart Invoice (VSDC)</p>
-                            <p class="text-xs text-muted-foreground mt-1">Configure the local Virtual Sales Data Controller for ZRA e-invoicing.</p>
-                        </div>
-
-                        <div v-if="company.vsdc_mode !== 'bridge'" class="grid gap-2">
-                            <Label for="vsdc_url">VSDC URL</Label>
-                            <Input id="vsdc_url" v-model="form.vsdc_url" placeholder="http://localhost:8080" />
-                            <p class="text-xs text-muted-foreground">Base URL of the locally-running VSDC service.</p>
-                            <InputError :message="form.errors.vsdc_url" />
-                        </div>
-                        <p v-else class="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-                            Your VSDC is connected through the CloudOne VSDC Bridge installed on your computer.
-                            Its address is set on the bridge; contact support to change it.
-                        </p>
-
-                        <div class="grid sm:grid-cols-2 gap-4">
-                            <div class="grid gap-2">
-                                <Label for="vsdc_bhf_id">Branch / HQ ID</Label>
-                                <Input id="vsdc_bhf_id" v-model="form.vsdc_bhf_id" placeholder="00" maxlength="3" />
-                                <InputError :message="form.errors.vsdc_bhf_id" />
-                            </div>
-                            <div class="grid gap-2">
-                                <Label for="vsdc_dvc_srl_no">Device Serial No. (optional)</Label>
-                                <Input id="vsdc_dvc_srl_no" v-model="form.vsdc_dvc_srl_no" placeholder="e.g. SN12345678" />
-                                <InputError :message="form.errors.vsdc_dvc_srl_no" />
-                            </div>
-                        </div>
-
-                        <div v-if="company.vsdc_initialized" class="rounded-md bg-muted p-3 text-sm space-y-1">
-                            <p class="font-medium text-green-700">VSDC Initialised</p>
-                            <p class="text-muted-foreground">SDC ID: <span class="font-mono">{{ company.vsdc_sdc_id }}</span></p>
-                            <p class="text-muted-foreground">MRC No: <span class="font-mono">{{ company.vsdc_mrc_no }}</span></p>
-                        </div>
-
-                        <div>
-                            <Button type="button" variant="outline" size="sm"
-                                @click="router.post('/settings/vsdc/initialize')">
-                                {{ company.vsdc_initialized ? 'Re-initialise VSDC' : 'Initialise VSDC Device' }}
-                            </Button>
-                            <p class="text-xs text-muted-foreground mt-1">
-                                {{ company.vsdc_mode === 'bridge' ? 'Save your Branch ID first, then initialise. The bridge sends the request to your VSDC.' : 'Save your URL and Branch ID first, then initialise.' }}
-                            </p>
-                        </div>
-                    </div>
-
+                    <!-- ZRA Smart Invoice now has its own page in the main menu -->
+                    <p v-if="hasZra" class="rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+                        ZRA Smart Invoice (VSDC) settings have moved to
+                        <Link href="/zra" class="font-medium text-primary underline-offset-4 hover:underline">ZRA Smart Invoice</Link>
+                        in the main menu.
+                    </p>
                     <div class="flex items-center gap-4 pt-2">
                         <Button type="submit" :disabled="form.processing">Save Changes</Button>
                         <Transition

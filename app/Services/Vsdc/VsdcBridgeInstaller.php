@@ -3,6 +3,7 @@
 namespace App\Services\Vsdc;
 
 use App\Models\Company;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Builds the per-company installer: the bridge agent with its setup details appended,
@@ -17,9 +18,19 @@ class VsdcBridgeInstaller
 {
     public const MAGIC = 'CVBSETUP';
 
+    /**
+     * The agent's location. A relative VSDC_BRIDGE_BINARY is taken from the app folder:
+     * web requests run from public/, so a bare relative path would only work in artisan.
+     */
     public function binaryPath(): string
     {
-        return (string) config('services.vsdc_bridge.binary');
+        $path = (string) config('services.vsdc_bridge.binary');
+
+        if ($path === '' || str_starts_with($path, '/') || str_starts_with($path, '\\') || preg_match('/^[A-Za-z]:[\\\\\/]/', $path)) {
+            return $path;
+        }
+
+        return base_path($path);
     }
 
     public function isAvailable(): bool
@@ -36,5 +47,26 @@ class VsdcBridgeInstaller
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
         return $json.pack('V', strlen($json)).self::MAGIC;
+    }
+
+    /**
+     * The company's installer: the agent with the server address and a fresh one-time
+     * setup code built in. Issuing it replaces any unused setup code.
+     */
+    public function download(Company $company): StreamedResponse
+    {
+        abort_unless($company->usesVsdcBridge(), 422, 'This company is not set up to use the VSDC bridge.');
+        abort_unless($this->isAvailable(), 404, 'The bridge agent has not been built on this server. Run bridge/build.ps1.');
+
+        $path = $this->binaryPath();
+        $trailer = $this->trailer($company, $company->issueVsdcBridgeSetupCode());
+
+        return response()->streamDownload(function () use ($path, $trailer) {
+            readfile($path);
+            echo $trailer;
+        }, 'CloudOne-VSDC-Bridge-Setup.exe', [
+            'Content-Type'   => 'application/vnd.microsoft.portable-executable',
+            'Content-Length' => (string) (filesize($path) + strlen($trailer)),
+        ]);
     }
 }

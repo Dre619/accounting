@@ -4,9 +4,9 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Company;
-use App\Models\VsdcRequest;
 use App\Services\Vsdc\VsdcBridgeInstaller;
 use App\Services\Vsdc\VsdcBridgeQueue;
+use App\Services\Vsdc\VsdcBridgeStatus;
 use App\Services\ZraVsdcService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,6 +22,7 @@ class CompaniesController extends Controller
         private readonly ZraVsdcService $vsdc,
         private readonly VsdcBridgeQueue $bridgeQueue,
         private readonly VsdcBridgeInstaller $bridgeInstaller,
+        private readonly VsdcBridgeStatus $bridgeStatus,
     ) {}
 
     public function index(): Response
@@ -45,34 +46,7 @@ class CompaniesController extends Controller
                 'vsdc_initialized', 'vsdc_sdc_id', 'vsdc_mrc_no',
                 'vsdc_status', 'vsdc_last_seen_at',
             ]),
-            'bridge' => [
-                'has_token'  => (bool) $company->vsdc_bridge_token_hash,
-                'token_hint' => $company->vsdc_bridge_token_hint,
-                'online'     => $company->vsdcBridgeOnline(),
-                'seen_at'    => $company->vsdc_bridge_seen_at?->toIso8601String(),
-                'version'    => $company->vsdc_bridge_version,
-                'host'       => $company->vsdc_bridge_host,
-                'mode'       => $company->vsdc_bridge_mode,
-                'server_url' => rtrim(config('app.url'), '/'),
-                'download_available' => $this->bridgeInstaller->isAvailable(),
-                'setup_code_expires_at' => $company->vsdc_bridge_setup_expires_at?->isFuture()
-                    ? $company->vsdc_bridge_setup_expires_at->toIso8601String()
-                    : null,
-                'queue'      => $this->bridgeQueue->stats($company),
-                'recent_failures' => $company->vsdcRequests()
-                    ->where('status', VsdcRequest::STATUS_FAILED)
-                    ->latest('completed_at')
-                    ->limit(10)
-                    ->get()
-                    ->map(fn (VsdcRequest $r) => [
-                        'id'           => $r->id,
-                        'kind'         => $r->kind,
-                        'reference'    => $r->payload['cisInvcNo'] ?? $r->payload['spplrInvcNo'] ?? null,
-                        'error'        => $r->error,
-                        'attempts'     => $r->attempts,
-                        'completed_at' => $r->completed_at?->toIso8601String(),
-                    ]),
-            ],
+            'bridge' => $this->bridgeStatus->for($company),
             // Shown once, right after it was issued.
             'newBridgeToken' => session('vsdc_bridge_token'),
             'newSetupCode'   => session('vsdc_bridge_setup_code'),
@@ -166,15 +140,6 @@ class CompaniesController extends Controller
         abort_unless($company->usesVsdcBridge(), 422, 'Switch the connection to Bridge first.');
         abort_unless($this->bridgeInstaller->isAvailable(), 404, 'The bridge agent has not been built on this server. Run bridge/build.ps1.');
 
-        $path = $this->bridgeInstaller->binaryPath();
-        $trailer = $this->bridgeInstaller->trailer($company, $company->issueVsdcBridgeSetupCode());
-
-        return response()->streamDownload(function () use ($path, $trailer) {
-            readfile($path);
-            echo $trailer;
-        }, 'CloudOne-VSDC-Bridge-Setup.exe', [
-            'Content-Type'   => 'application/vnd.microsoft.portable-executable',
-            'Content-Length' => (string) (filesize($path) + strlen($trailer)),
-        ]);
+        return $this->bridgeInstaller->download($company);
     }
 }

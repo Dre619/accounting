@@ -424,6 +424,20 @@ class VsdcBridgeTest extends TestCase
         $this->assertSame($this->company->id, Company::findByVsdcBridgeSetupCode($setup['code'])?->id);
     }
 
+    public function test_a_relative_binary_path_is_taken_from_the_app_folder(): void
+    {
+        $installer = app(\App\Services\Vsdc\VsdcBridgeInstaller::class);
+
+        config(['services.vsdc_bridge.binary' => 'storage/app/private/vsdc-bridge/cloudone-vsdc-bridge.exe']);
+        $this->assertSame(base_path('storage/app/private/vsdc-bridge/cloudone-vsdc-bridge.exe'), $installer->binaryPath());
+
+        config(['services.vsdc_bridge.binary' => '/home/user/agent.exe']);
+        $this->assertSame('/home/user/agent.exe', $installer->binaryPath());
+
+        config(['services.vsdc_bridge.binary' => 'D:\\agents\\agent.exe']);
+        $this->assertSame('D:\\agents\\agent.exe', $installer->binaryPath());
+    }
+
     // ── Log-only mode ───────────────────────────────────────────────────────
 
     public function test_log_only_results_are_recorded_and_can_be_resent_after_switching_mode(): void
@@ -464,5 +478,121 @@ class VsdcBridgeTest extends TestCase
 
         $this->assertSame(VsdcRequest::STATUS_QUEUED, $invoice->vsdcRequest()->first()->status);
         $this->assertSame(1, VsdcRequest::count());
+    }
+
+    // ── Company side: the ZRA Smart Invoice page ────────────────────────────
+
+    private function member(string $role): User
+    {
+        $member = User::factory()->create(['current_company_id' => $this->company->id]);
+        $this->company->members()->attach($member->id, ['role' => $role, 'joined_at' => now(), 'is_active' => true]);
+
+        return $member;
+    }
+
+    public function test_the_company_page_shows_the_bridge_and_who_can_manage_it(): void
+    {
+        $this->get('/zra')->assertOk()->assertInertia(fn ($page) => $page
+            ->component('zra/Index')
+            ->where('canManage', true)
+            ->where('company.vsdc_mode', 'bridge')
+            ->where('bridge.has_token', true)
+            ->missing('bridge.token_hint')
+            ->missing('company.vsdc_bridge_token_hash'));
+
+        $this->actingAs($this->member('member'))->get('/zra')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('canManage', false));
+
+        $this->company->update(['vsdc_mode' => 'direct']);
+        $this->actingAs($this->user->fresh())->get('/zra')
+            ->assertInertia(fn ($page) => $page->where('bridge', null));
+    }
+
+    public function test_an_owner_or_admin_downloads_the_installer_and_gets_setup_codes(): void
+    {
+        $binary = tempnam(sys_get_temp_dir(), 'bridge');
+        file_put_contents($binary, 'MZ-fake-agent-binary');
+        config(['services.vsdc_bridge.binary' => $binary]);
+
+        $content = $this->actingAs($this->member('admin'))
+            ->get('/zra/bridge/installer')
+            ->assertOk()
+            ->assertDownload('CloudOne-VSDC-Bridge-Setup.exe')
+            ->streamedContent();
+        unlink($binary);
+
+        $length = unpack('V', substr($content, -12, 4))[1];
+        $setup = json_decode(substr($content, -12 - $length, $length), true);
+        $this->assertSame($this->company->id, Company::findByVsdcBridgeSetupCode($setup['code'])?->id);
+
+        $this->actingAs($this->user)->post('/zra/bridge/setup-code')
+            ->assertSessionHas('vsdc_bridge_setup_code', fn ($code) => Company::findByVsdcBridgeSetupCode($code)?->is($this->company));
+    }
+
+    public function test_members_and_viewers_cannot_change_zra_settings_or_the_bridge(): void
+    {
+        foreach (['member', 'viewer'] as $role) {
+            $this->actingAs($this->member($role));
+
+            $this->get('/zra/bridge/installer')->assertForbidden();
+            $this->post('/zra/bridge/setup-code')->assertForbidden();
+            $this->post('/zra/bridge/retry')->assertForbidden();
+            $this->post('/zra/bridge/resend-logged')->assertForbidden();
+            $this->post('/settings/vsdc/initialize')->assertForbidden();
+            $this->put('/zra', ['vsdc_bhf_id' => '001'])->assertForbidden();
+        }
+
+        $this->assertSame('000', $this->company->fresh()->vsdc_bhf_id);
+        $this->assertSame(0, VsdcRequest::count());
+    }
+
+    public function test_the_company_cannot_download_an_installer_when_not_on_the_bridge(): void
+    {
+        $binary = tempnam(sys_get_temp_dir(), 'bridge');
+        file_put_contents($binary, 'MZ');
+        config(['services.vsdc_bridge.binary' => $binary]);
+        $this->company->update(['vsdc_mode' => 'direct']);
+
+        $this->get('/zra/bridge/installer')->assertStatus(422);
+        $this->post('/zra/bridge/setup-code')->assertStatus(422);
+        unlink($binary);
+    }
+
+    public function test_the_company_saves_device_details_but_not_the_connection_mode(): void
+    {
+        $this->initialized();
+
+        // Bridge: the address is set on the bridge, and the mode can't be switched here.
+        $this->put('/zra', [
+            'vsdc_bhf_id' => '001', 'vsdc_dvc_srl_no' => 'SN-2',
+            'vsdc_url' => 'http://10.0.0.1:8080', 'vsdc_mode' => 'direct',
+        ])->assertSessionHasNoErrors();
+
+        $company = $this->company->fresh();
+        $this->assertSame('bridge', $company->vsdc_mode);
+        $this->assertNull($company->vsdc_url);
+        $this->assertSame('001', $company->vsdc_bhf_id);
+        $this->assertSame('SN-2', $company->vsdc_dvc_srl_no);
+        $this->assertFalse($company->vsdc_initialized, 'a new branch must be initialized again');
+
+        // Direct: the address is required.
+        $company->update(['vsdc_mode' => 'direct']);
+        $this->actingAs($this->user->fresh());
+        $this->put('/zra', ['vsdc_bhf_id' => '001'])->assertSessionHasErrors('vsdc_url');
+        $this->put('/zra', ['vsdc_bhf_id' => '001', 'vsdc_url' => 'http://vsdc.example.com'])->assertSessionHasNoErrors();
+        $this->assertSame('http://vsdc.example.com', $company->fresh()->vsdc_url);
+    }
+
+    public function test_the_company_resends_logged_requests(): void
+    {
+        $this->initialized();
+        $this->post("/invoices/{$this->sentInvoice()->id}/zra-submit");
+        $job = $this->poll()['jobs'][0];
+        $this->report($job['id'], ['logged' => true])->assertOk();
+
+        $this->post('/zra/bridge/resend-logged')->assertSessionHas('success');
+
+        $this->assertSame(VsdcRequest::STATUS_QUEUED, VsdcRequest::find($job['id'])->status);
     }
 }

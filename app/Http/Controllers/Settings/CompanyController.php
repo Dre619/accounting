@@ -22,8 +22,6 @@ class CompanyController extends Controller
                 'name', 'tpin', 'vat_number', 'email', 'phone',
                 'address', 'city', 'country', 'financial_year_end',
                 'invoice_prefix', 'logo_path', 'tax_regime',
-                'vsdc_url', 'vsdc_bhf_id', 'vsdc_dvc_srl_no',
-                'vsdc_initialized', 'vsdc_sdc_id', 'vsdc_mrc_no', 'vsdc_mode',
                 ...Company::PAYMENT_DETAIL_FIELDS,
             ),
         ]);
@@ -46,9 +44,6 @@ class CompanyController extends Controller
             'invoice_prefix'     => ['required', 'string', 'max:10'],
             'tax_regime'         => ['required', 'in:standard,turnover'],
             'logo'               => ['nullable', 'image', 'max:2048'],
-            'vsdc_url'           => ['nullable', 'url', 'max:255'],
-            'vsdc_bhf_id'        => ['nullable', 'string', 'max:3'],
-            'vsdc_dvc_srl_no'    => ['nullable', 'string', 'max:100'],
 
             'bank_name'             => ['nullable', 'string', 'max:100'],
             'bank_account_name'     => ['nullable', 'string', 'max:150'],
@@ -77,10 +72,6 @@ class CompanyController extends Controller
 
         unset($validated['logo']);
 
-        // In bridge mode the VSDC address lives on the bridge agent, not here.
-        if ($company->usesVsdcBridge()) {
-            unset($validated['vsdc_url']);
-        }
 
         $company->update($validated);
 

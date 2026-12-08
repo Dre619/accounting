@@ -25,8 +25,10 @@ CloudOne (cloud)                          Client network
 ## Setting up a company (no technical knowledge needed)
 
 1. **CloudOne admin:** go to *Admin → Companies → VSDC* for the company. Set
-   **Connection** to *Bridge*, fill in the branch ID and device serial, and save. Then
-   click **Download installer for …** and send the file to the client.
+   **Connection** to *Bridge*, fill in the branch ID and device serial, and save.
+   Then either click **Download installer for …** and send the file to the client, or
+   let the client download it themselves: the company's owner or an admin finds the same
+   button under **ZRA Smart Invoice** in the main menu, once the connection is *Bridge*.
    The installer has your server address and a one-time setup code built in.
    It works once, within 7 days.
 2. **On the computer that runs the VSDC**, the client double-clicks
@@ -51,10 +53,10 @@ CloudOne (cloud)                          Client network
 **Switching mode later** (for example from Log only to Live): open **CloudOne VSDC
 Bridge** from the Start menu or the desktop, choose the new mode, and click *Save
 changes*. Invoices that were only logged can be sent again with **Resend logged** on the
-admin page, or with *Submit to ZRA* on each invoice.
+ZRA Smart Invoice page (or the admin page), or with *Submit to ZRA* on each invoice.
 
 If the installer was passed on some other way, or the code expired: click **Get a setup
-code** on the admin page and type the code (and the CloudOne address) into the setup page.
+code** on the ZRA Smart Invoice page (or the admin page) and type the code (and the CloudOne address) into the setup page.
 
 Windows may show *"Windows protected your PC"* the first time, because the program
 isn't code-signed. Click *More info → Run anyway*. Signing the `.exe` with a

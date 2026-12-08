@@ -180,6 +180,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::middleware('plan.feature:zra_vsdc')->group(function () {
                 Route::post('invoices/{invoice}/zra-submit', [ZraVsdcController::class, 'submit'])->name('invoices.zra-submit');
                 Route::post('settings/vsdc/initialize', [ZraVsdcController::class, 'initialize'])->name('vsdc.initialize');
+
+                Route::get('zra', [ZraVsdcController::class, 'index'])->name('zra.index');
+                Route::put('zra', [ZraVsdcController::class, 'update'])->name('zra.update');
+                Route::get('zra/bridge/installer', [ZraVsdcController::class, 'installer'])->name('zra.bridge.installer');
+                Route::post('zra/bridge/setup-code', [ZraVsdcController::class, 'setupCode'])->name('zra.bridge.setup-code');
+                Route::post('zra/bridge/retry', [ZraVsdcController::class, 'retryFailed'])->name('zra.bridge.retry');
+                Route::post('zra/bridge/resend-logged', [ZraVsdcController::class, 'resendLogged'])->name('zra.bridge.resend-logged');
             });
 
             // Employees & Payroll (Business only)

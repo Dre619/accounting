@@ -15,6 +15,7 @@ import {
     Kanban,
     Package,
     Receipt,
+    ShieldCheck,
     ShoppingCart,
     UserSquare2,
     Users,
@@ -74,6 +75,7 @@ const allNavItems = [
     { title: 'Payments',   href: payments.index.url(),     icon: Wallet,       feature: 'payments'   },
     { title: 'Accounts',   href: accounts.index.url(),     icon: BookOpen,     feature: 'accounts'   },
     { title: 'Journal',    href: journal.index.url(),      icon: BookText,     feature: 'journals'   },
+    { title: 'ZRA Smart Invoice', href: '/zra',            icon: ShieldCheck,  feature: 'zra_vsdc'   },
     { title: 'Reports',    href: reports.index.url(),      icon: BarChart3,    feature: null         },
 ];
 
