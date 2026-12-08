@@ -14,10 +14,12 @@ class ZraItem extends Model
     protected $fillable = [
         'company_id', 'product_id', 'match_key', 'item_cd', 'item_nm', 'item_cls_cd',
         'item_ty_cd', 'pkg_unit_cd', 'qty_unit_cd', 'vat_cat_cd', 'dft_prc', 'registered_at',
+        'zra_confirmed_at',
     ];
 
     protected $casts = [
         'registered_at' => 'datetime',
+        'zra_confirmed_at' => 'datetime',
         'dft_prc'       => 'decimal:2',
     ];
 

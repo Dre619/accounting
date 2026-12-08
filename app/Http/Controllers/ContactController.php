@@ -71,7 +71,18 @@ class ContactController extends Controller
             'outstanding'    => $contact->invoices()->whereIn('status', ['sent', 'partial', 'overdue'])->sum('amount_due'),
         ];
 
-        return Inertia::render('contacts/Show', compact('contact', 'stats'));
+        $company = $request->user()->currentCompany;
+
+        return Inertia::render('contacts/Show', compact('contact', 'stats') + [
+            'zraCheck' => [
+                'enabled' => $company->isVsdcReady(),
+                'waiting' => $company->vsdcRequests()
+                    ->where('kind', \App\Models\VsdcRequest::KIND_CUSTOMER)
+                    ->where('document_type', $contact->getMorphClass())->where('document_id', $contact->id)
+                    ->whereIn('status', [\App\Models\VsdcRequest::STATUS_QUEUED, \App\Models\VsdcRequest::STATUS_DELIVERING])
+                    ->exists(),
+            ],
+        ]);
     }
 
     public function edit(Request $request, Contact $contact): Response

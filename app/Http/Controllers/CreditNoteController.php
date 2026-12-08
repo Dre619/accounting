@@ -7,6 +7,7 @@ use App\Models\CreditNote;
 use App\Models\Invoice;
 use App\Services\CreditNoteService;
 use App\Services\DocumentPdfService;
+use App\Services\Vsdc\ZraReceiptQr;
 use App\Services\ZraVsdcService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -88,6 +89,7 @@ class CreditNoteController extends Controller
         return Inertia::render('credit-notes/Show', [
             'creditNote' => $creditNote,
             'zraQueue'   => $creditNote->vsdcRequest?->toStatusArray(),
+            'zraQr'      => app(ZraReceiptQr::class)->dataUri($creditNote),
             'zraEnabled' => $request->user()->currentCompany->isVsdcReady(),
         ]);
     }
@@ -101,7 +103,10 @@ class CreditNoteController extends Controller
 
         return $pdf->streamInline(
             'credit-notes.print',
-            ['note' => $creditNote, 'company' => $company, 'logoSrc' => $pdf->logoDataUri($company->logo_path)],
+            [
+                'note' => $creditNote, 'company' => $company, 'logoSrc' => $pdf->logoDataUri($company->logo_path),
+                'qrSrc' => app(ZraReceiptQr::class)->dataUri($creditNote),
+            ],
             "Credit-Note-{$creditNote->credit_note_number}.pdf",
         );
     }

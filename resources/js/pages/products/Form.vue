@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import InputError from '@/components/InputError.vue';
+import ZraClassPicker from '@/components/ZraClassPicker.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 
 interface Account { id: number; code: string; name: string; type: string }
@@ -14,6 +15,7 @@ interface ClsCode { id: number; name: string; hs_code: number }
 interface Product {
     id: number; sku: string | null; name: string; description: string | null;
     type: 'inventory' | 'service' | 'non_inventory'; unit_of_measure: string | null;
+    zra_qty_unit_cd: string | null; zra_pkg_unit_cd: string | null;
     sales_price: string; sales_account_id: number | null; purchase_account_id: number | null;
     inventory_account_id: number | null; cogs_account_id: number | null; tax_rate_id: number | null;
     item_type: 'goods' | 'service'; cls_code_id: number | null; reorder_point: string | null; is_active: boolean;
@@ -25,6 +27,9 @@ const props = defineProps<{
     taxRates: TaxRate[];
     goodsCodes: ClsCode[];
     serviceCodes: ClsCode[];
+    zraClassSearch: boolean;
+    zraQtyUnits: { code: string; name: string }[];
+    zraPkgUnits: { code: string; name: string }[];
 }>();
 
 const isEdit = !!props.product;
@@ -35,6 +40,8 @@ const form = useForm({
     description:          props.product?.description ?? '',
     type:                 props.product?.type ?? 'inventory',
     unit_of_measure:      props.product?.unit_of_measure ?? 'each',
+    zra_qty_unit_cd:      props.product?.zra_qty_unit_cd ?? null,
+    zra_pkg_unit_cd:      props.product?.zra_pkg_unit_cd ?? null,
     sales_price:          props.product ? Number(props.product.sales_price) : 0,
     sales_account_id:     props.product?.sales_account_id ?? null,
     purchase_account_id:  props.product?.purchase_account_id ?? null,
@@ -105,6 +112,27 @@ function submit() {
                             <Input id="uom" v-model="form.unit_of_measure" placeholder="each, kg, box…" />
                         </div>
 
+                        <template v-if="zraQtyUnits.length || zraPkgUnits.length">
+                            <div class="space-y-2">
+                                <Label for="zra_qty_unit">ZRA quantity unit</Label>
+                                <select id="zra_qty_unit" v-model="form.zra_qty_unit_cd"
+                                    class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                                    <option :value="null">Default (BA)</option>
+                                    <option v-for="u in zraQtyUnits" :key="u.code" :value="u.code">{{ u.code }} — {{ u.name }}</option>
+                                </select>
+                                <InputError :message="form.errors.zra_qty_unit_cd" />
+                            </div>
+                            <div class="space-y-2">
+                                <Label for="zra_pkg_unit">ZRA packing unit</Label>
+                                <select id="zra_pkg_unit" v-model="form.zra_pkg_unit_cd"
+                                    class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                                    <option :value="null">Default (NT)</option>
+                                    <option v-for="u in zraPkgUnits" :key="u.code" :value="u.code">{{ u.code }} — {{ u.name }}</option>
+                                </select>
+                                <InputError :message="form.errors.zra_pkg_unit_cd" />
+                            </div>
+                        </template>
+
                         <div class="space-y-2">
                             <Label for="price">Sales price</Label>
                             <Input id="price" v-model.number="form.sales_price" type="number" min="0" step="0.01" />
@@ -170,7 +198,7 @@ function submit() {
 
                         <div class="space-y-2">
                             <Label>ZRA item type</Label>
-                            <select v-model="form.item_type"
+                            <select v-model="form.item_type" @change="form.cls_code_id = null"
                                 class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                                 <option value="goods">Goods</option>
                                 <option value="service">Service</option>
@@ -179,11 +207,7 @@ function submit() {
 
                         <div class="col-span-2 space-y-2">
                             <Label>ZRA classification code</Label>
-                            <select v-model="form.cls_code_id"
-                                class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
-                                <option :value="null">— None —</option>
-                                <option v-for="c in clsOptions" :key="c.id" :value="c.id">{{ c.hs_code }} — {{ c.name }}</option>
-                            </select>
+                            <ZraClassPicker v-model="form.cls_code_id" :item-type="form.item_type" :options="clsOptions" :zra-search="zraClassSearch" />
                         </div>
                     </CardContent>
                 </Card>

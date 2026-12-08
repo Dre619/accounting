@@ -23,7 +23,7 @@ use RuntimeException;
 use Tests\TestCase;
 
 /**
- * Items are registered with ZRA (items/saveItem) before the documents that use them,
+ * Items are registered with ZRA (items/saveItems) before the documents that use them,
  * and ZRA's code lists are fetched from the VSDC and used to check documents.
  */
 class ZraItemRegistrationTest extends TestCase
@@ -133,7 +133,7 @@ class ZraItemRegistrationTest extends TestCase
         $this->post("/invoices/{$first->id}/zra-submit")->assertSessionHas('success');
 
         [$item, $sale] = $this->poll();
-        $this->assertSame('/items/saveItem', $item['endpoint']);
+        $this->assertSame('/items/saveItems', $item['endpoint']);
         $this->assertSame('/trnsSales/saveSales', $sale['endpoint']);
         $this->assertLessThan($sale['id'], $item['id']);
 
@@ -172,7 +172,7 @@ class ZraItemRegistrationTest extends TestCase
         $this->post("/invoices/{$second->id}/zra-submit");
         [$again, $sale] = $this->poll();
 
-        $this->assertSame('/items/saveItem', $again['endpoint']);
+        $this->assertSame('/items/saveItems', $again['endpoint']);
         $this->assertSame('D', $again['payload']['vatCatCd']);
         $this->assertSame($item['payload']['itemCd'], $again['payload']['itemCd']);
         $this->assertSame('/trnsSales/saveSales', $sale['endpoint']);
@@ -191,14 +191,14 @@ class ZraItemRegistrationTest extends TestCase
         $this->post("/invoices/{$invoice->id}/zra-submit")->assertSessionHas('success');
 
         $jobs = $this->poll();
-        $this->assertSame(['/items/saveItem', '/trnsSales/saveSales'], array_column($jobs, 'endpoint'));
+        $this->assertSame(['/items/saveItems', '/trnsSales/saveSales'], array_column($jobs, 'endpoint'));
         $this->assertSame(2, VsdcRequest::count());
     }
 
     public function test_credit_notes_register_their_items_too(): void
     {
         $invoice = $this->invoice();
-        $invoice->update(['zra_submitted_at' => now(), 'zra_rcpt_no' => 15]);
+        $invoice->update(['zra_submitted_at' => now(), 'zra_rcpt_no' => 15, 'zra_invc_no' => 1]);
 
         $this->post("/invoices/{$invoice->id}/credit-notes", [
             'issue_date' => now()->toDateString(), 'reason_code' => '06',
@@ -206,7 +206,7 @@ class ZraItemRegistrationTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->post('/credit-notes/'.CreditNote::sole()->id.'/zra-submit')->assertSessionHas('success');
 
-        $this->assertSame(['/items/saveItem', '/trnsSales/saveSales'], array_column($this->poll(), 'endpoint'));
+        $this->assertSame(['/items/saveItems', '/trnsSales/saveSales'], array_column($this->poll(), 'endpoint'));
     }
 
     // ── Item registration (direct) ──────────────────────────────────────────
@@ -215,21 +215,21 @@ class ZraItemRegistrationTest extends TestCase
     {
         $this->company->update(['vsdc_mode' => 'direct', 'vsdc_url' => 'http://vsdc.test:8080']);
         Http::fake([
-            'vsdc.test:8080/items/saveItem'      => Http::response($this->accepted()),
+            'vsdc.test:8080/items/saveItems'      => Http::response($this->accepted()),
             'vsdc.test:8080/trnsSales/saveSales' => Http::response($this->receipt()),
         ]);
 
         app(ZraVsdcService::class)->submitSale($this->invoice()->load('company'));
 
         $calls = Http::recorded()->map(fn ($pair) => parse_url($pair[0]->url(), PHP_URL_PATH))->all();
-        $this->assertSame(['/items/saveItem', '/trnsSales/saveSales'], $calls);
+        $this->assertSame(['/items/saveItems', '/trnsSales/saveSales'], $calls);
         $this->assertNotNull(ZraItem::sole()->registered_at);
     }
 
     public function test_direct_mode_does_not_send_the_sale_when_zra_refuses_the_item(): void
     {
         $this->company->update(['vsdc_mode' => 'direct', 'vsdc_url' => 'http://vsdc.test:8080']);
-        Http::fake(['vsdc.test:8080/items/saveItem' => Http::response(['resultCd' => '899', 'resultMsg' => 'Invalid item class'])]);
+        Http::fake(['vsdc.test:8080/items/saveItems' => Http::response(['resultCd' => '899', 'resultMsg' => 'Invalid item class'])]);
         $invoice = $this->invoice();
 
         try {

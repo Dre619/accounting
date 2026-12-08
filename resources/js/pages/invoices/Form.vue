@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import InputError from '@/components/InputError.vue';
+import ZraClassPicker from '@/components/ZraClassPicker.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import * as invoices from '@/routes/invoices';
 
@@ -26,7 +27,7 @@ interface InvoiceItem {
 }
 interface Invoice {
     id: number; contact_id: number; issue_date: string; due_date: string;
-    reference: string | null; notes: string | null; footer: string | null;
+    reference: string | null; zra_purchase_code: string | null; notes: string | null; footer: string | null;
     discount_amount: number; zra_invoice_path: string | null;
     items: (InvoiceItem & { subtotal: number; tax_amount: number; total: number })[];
 }
@@ -36,7 +37,7 @@ const props = defineProps<{
     contacts: Contact[];
     accounts: Account[];
     taxRates: TaxRate[];
-    vsdcEnabled: boolean;
+    vsdcEnabled: boolean; zraClassSearch: boolean;
     goodsCodes: ClsCode[];
     serviceCodes: ClsCode[];
     products: Product[];
@@ -64,57 +65,12 @@ function onProductChange(item: InvoiceItem) {
     item.cls_code_id  = p.cls_code_id;
 }
 
-// Per-item state for the ZRA code combobox
-const clsSearch  = ref<string[]>([]);
-const clsOpen    = ref<boolean[]>([]);
-
 function clsOptions(item: InvoiceItem) {
     return item.item_type === 'goods' ? props.goodsCodes : props.serviceCodes;
 }
 
-function filteredClsOptions(item: InvoiceItem, i: number) {
-    const q = (clsSearch.value[i] ?? '').toLowerCase();
-    if (!q) return clsOptions(item);
-    return clsOptions(item).filter(c =>
-        c.name.toLowerCase().includes(q) || String(c.hs_code).includes(q)
-    );
-}
-
-function toggleCls(i: number) {
-    const opening = !clsOpen.value[i];
-    clsOpen.value  = [];   // close all others
-    if (opening) {
-        clsOpen.value[i]   = true;
-        clsSearch.value[i] = '';
-    }
-}
-
-function closeCls(i: number) {
-    clsOpen.value[i]   = false;
-    clsSearch.value[i] = '';
-}
-
-function selectCls(item: InvoiceItem, i: number, id: number) {
-    item.cls_code_id   = id;
-    clsOpen.value[i]   = false;
-    clsSearch.value[i] = '';
-}
-
-function clearCls(item: InvoiceItem, i: number) {
-    item.cls_code_id   = null;
-    clsOpen.value[i]   = false;
-    clsSearch.value[i] = '';
-}
-
-function onItemTypeChange(item: InvoiceItem, i: number) {
-    item.cls_code_id   = null;
-    clsSearch.value[i] = '';
-    clsOpen.value[i]   = false;
-}
-
-function selectedClsLabel(item: InvoiceItem) {
-    if (!item.cls_code_id) return null;
-    return clsOptions(item).find(c => c.id === item.cls_code_id) ?? null;
+function onItemTypeChange(item: InvoiceItem) {
+    item.cls_code_id = null;
 }
 
 const form = useForm({
@@ -122,6 +78,7 @@ const form = useForm({
     issue_date:      props.invoice?.issue_date ?? today,
     due_date:        props.invoice?.due_date ?? in30,
     reference:       props.invoice?.reference ?? '',
+    zra_purchase_code: props.invoice?.zra_purchase_code ?? '',
     notes:           props.invoice?.notes ?? '',
     footer:          props.invoice?.footer ?? '',
     discount_amount: props.invoice?.discount_amount ?? 0,
@@ -234,6 +191,13 @@ function clearZraFile(e: Event) {
                             <Label for="reference">Reference / PO Number</Label>
                             <Input id="reference" v-model="form.reference" placeholder="e.g. PO-2026-001" />
                         </div>
+
+                        <div v-if="vsdcEnabled" class="space-y-2">
+                            <Label for="zra_purchase_code">ZRA purchase code</Label>
+                            <Input id="zra_purchase_code" v-model="form.zra_purchase_code" maxlength="6" placeholder="From a business customer" />
+                            <p class="text-xs text-muted-foreground">ZRA requires it when the customer is a business.</p>
+                            <InputError :message="form.errors.zra_purchase_code" />
+                        </div>
                     </CardContent>
                 </Card>
 
@@ -275,41 +239,13 @@ function clearZraFile(e: Event) {
 
                             <!-- Item Type + ZRA Code — only for VSDC-registered companies -->
                             <template v-if="vsdcEnabled">
-                                <select v-model="item.item_type" @change="onItemTypeChange(item, i)"
+                                <select v-model="item.item_type" @change="onItemTypeChange(item)"
                                     class="h-9 w-full rounded-md border border-input bg-transparent px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                                     <option value="service">Service</option>
                                     <option value="goods">Goods</option>
                                 </select>
 
-                                <div class="relative">
-                                    <div v-if="clsOpen[i]" class="fixed inset-0 z-40" @click="closeCls(i)" />
-                                    <button type="button"
-                                        class="flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-2 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                                        @click="toggleCls(i)">
-                                        <span v-if="selectedClsLabel(item)" class="truncate text-left">{{ selectedClsLabel(item)!.name }}</span>
-                                        <span v-else class="text-muted-foreground truncate">Select ZRA code…</span>
-                                        <svg class="ml-1 h-4 w-4 shrink-0 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-                                    </button>
-                                    <div v-if="clsOpen[i]" class="absolute z-50 mt-1 w-72 rounded-md border border-input bg-popover shadow-lg text-sm">
-                                        <div class="p-2 border-b border-input">
-                                            <input v-model="clsSearch[i]" type="text" placeholder="Type to filter…" autofocus
-                                                class="w-full rounded-sm border border-input bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring" />
-                                        </div>
-                                        <ul class="max-h-52 overflow-y-auto">
-                                            <li><button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-muted-foreground hover:bg-accent italic" @click="clearCls(item, i)">— None</button></li>
-                                            <li v-for="c in filteredClsOptions(item, i)" :key="c.id">
-                                                <button type="button"
-                                                    class="flex w-full items-start gap-2 px-3 py-2 hover:bg-accent text-left"
-                                                    :class="{ 'bg-accent font-medium': item.cls_code_id === c.id }"
-                                                    @click="selectCls(item, i, c.id)">
-                                                    <span class="font-mono text-xs text-muted-foreground shrink-0 pt-0.5 w-20">{{ c.hs_code }}</span>
-                                                    <span class="leading-snug">{{ c.name }}</span>
-                                                </button>
-                                            </li>
-                                            <li v-if="filteredClsOptions(item, i).length === 0" class="px-3 py-2 text-muted-foreground">No results</li>
-                                        </ul>
-                                    </div>
-                                </div>
+                                <ZraClassPicker v-model="item.cls_code_id" :item-type="item.item_type" :options="clsOptions(item)" :zra-search="zraClassSearch" />
                             </template>
 
                             <!-- Account -->

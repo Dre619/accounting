@@ -40,7 +40,7 @@ class VsdcBridgeStatus
                 ->map(fn (VsdcRequest $r) => [
                     'id'           => $r->id,
                     'kind'         => $r->kind,
-                    'reference'    => $r->payload['cisInvcNo'] ?? $r->payload['spplrInvcNo'] ?? $r->payload['itemCd'] ?? null,
+                    'reference'    => $r->payload['cisInvcNo'] ?? $r->payload['spplrInvcNo'] ?? (isset($r->payload['sarNo']) ? 'Stock no. '.$r->payload['sarNo'] : null) ?? $r->payload['itemCd'] ?? $r->payload['custmTin'] ?? null,
                     'error'        => $r->error,
                     'attempts'     => $r->attempts,
                     'completed_at' => $r->completed_at?->toIso8601String(),

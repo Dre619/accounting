@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { AlertCircle, CheckCircle2, Copy, Download, RefreshCw, XCircle } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
 import InputError from '@/components/InputError.vue';
@@ -55,7 +55,22 @@ interface CodeLists {
     waiting: boolean;
 }
 
-const props = defineProps<{ company: Company; bridge: Bridge | null; canManage: boolean; newSetupCode: string | null; codeLists: CodeLists }>();
+interface StockReport { sar_no: number; type: string; date: string; remark: string | null; reported_at: string | null; status: string }
+
+interface Stock { reported: number; waiting: number; products: number; unclassified: number; recent: StockReport[] }
+
+interface BranchData {
+    synced_at: string | null;
+    branches: { bhf_id: string; bhf_nm: string | null; bhf_stts_cd: string | null; hq: boolean; location: string | null; mgr_nm: string | null }[];
+    items: { registered: number; confirmed: number };
+    received: { cust_tpin: string | null; sar_no: number; ocrn_dt: string | null; tot_item_cnt: number; tot_amt: string; remark: string | null }[];
+    waiting: boolean;
+}
+
+const props = defineProps<{
+    company: Company; bridge: Bridge | null; canManage: boolean; newSetupCode: string | null;
+    codeLists: CodeLists; stock: Stock; branchData: BranchData; incoming: { purchases: number; imports: number };
+}>();
 
 const modeLabels: Record<string, string> = { log: 'Log only', sandbox: 'Sandbox', live: 'Live' };
 
@@ -111,6 +126,14 @@ function resendLogged() {
 
 function syncCodes() {
     router.post('/zra/codes/sync', {}, { preserveScroll: true });
+}
+
+function reportStock() {
+    router.post('/zra/stock/report', {}, { preserveScroll: true });
+}
+
+function syncBranchData() {
+    router.post('/zra/branch-data/sync', {}, { preserveScroll: true });
 }
 
 function issueSetupCode() {
@@ -408,6 +431,147 @@ function issueSetupCode() {
                         </Button>
                     </div>
                     <InputError :message="($page.props.errors as Record<string, string>).zra_codes" />
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle>Stock reported to ZRA</CardTitle>
+                    <CardDescription>
+                        Every stock movement of an inventory product with a ZRA classification is reported to ZRA, with the quantity left,
+                        every few minutes. A product's first report is the stock it holds at that moment.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <div class="grid grid-cols-3 gap-4 text-sm">
+                        <div>
+                            <p class="mb-1 text-xs text-muted-foreground">Products reported</p>
+                            <p class="font-medium">{{ stock.products }}</p>
+                        </div>
+                        <div>
+                            <p class="mb-1 text-xs text-muted-foreground">Stock documents reported</p>
+                            <p class="font-medium">{{ stock.reported }}</p>
+                        </div>
+                        <div>
+                            <p class="mb-1 text-xs text-muted-foreground">Waiting</p>
+                            <p class="font-medium">{{ stock.waiting }}</p>
+                        </div>
+                    </div>
+                    <p v-if="stock.unclassified" class="text-sm text-amber-700 dark:text-amber-400">
+                        {{ stock.unclassified }} inventory product(s) have no ZRA classification, so their stock is not reported yet.
+                    </p>
+                    <table v-if="stock.recent.length" class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b text-left text-xs text-muted-foreground">
+                                <th class="pb-2 font-medium">No.</th>
+                                <th class="pb-2 font-medium">Type</th>
+                                <th class="pb-2 font-medium">Date</th>
+                                <th class="pb-2 font-medium">Document</th>
+                                <th class="pb-2 font-medium">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="r in stock.recent" :key="r.sar_no" class="border-b last:border-0">
+                                <td class="py-1.5 font-mono">{{ r.sar_no }}</td>
+                                <td class="py-1.5">{{ r.type }}</td>
+                                <td class="py-1.5">{{ r.date }}</td>
+                                <td class="py-1.5 text-muted-foreground">{{ r.remark }}</td>
+                                <td class="py-1.5 capitalize" :class="r.status === 'failed' ? 'text-destructive' : ''">{{ r.status }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <Separator />
+                    <div class="flex items-center justify-between gap-4">
+                        <p class="text-sm text-muted-foreground">
+                            <template v-if="!company.vsdc_initialized">Initialize the device first.</template>
+                            <template v-else>Stock is reported automatically. Report now to send it straight away.</template>
+                        </p>
+                        <Button v-if="canManage" variant="outline" :disabled="!company.vsdc_initialized" @click="reportStock">
+                            Report stock now
+                        </Button>
+                    </div>
+                    <InputError :message="($page.props.errors as Record<string, string>).zra_stock" />
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle>Purchases and imports from ZRA</CardTitle>
+                    <CardDescription>
+                        Sales other taxpayers reported with you as the buyer, and goods customs cleared for you. Accept or reject each one.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="flex items-center justify-between gap-4">
+                    <p class="text-sm">
+                        <span class="font-medium">{{ incoming.purchases }}</span> purchase(s) and
+                        <span class="font-medium">{{ incoming.imports }}</span> imported item(s) waiting for your answer.
+                    </p>
+                    <Link href="/zra/incoming"><Button variant="outline">Review</Button></Link>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle>Your branch on ZRA</CardTitle>
+                    <CardDescription>
+                        What ZRA holds for your company: its branches, the items registered for this branch, and stock other
+                        taxpayers reported to it.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div>
+                            <p class="mb-1 text-xs text-muted-foreground">Items registered from CloudOne</p>
+                            <p class="font-medium">{{ branchData.items.registered }}</p>
+                        </div>
+                        <div>
+                            <p class="mb-1 text-xs text-muted-foreground">Confirmed in ZRA's list</p>
+                            <p class="font-medium">{{ branchData.items.confirmed }}</p>
+                        </div>
+                    </div>
+                    <table v-if="branchData.branches.length" class="w-full text-sm">
+                        <thead>
+                            <tr class="border-b text-left text-xs text-muted-foreground">
+                                <th class="pb-2 font-medium">Branch</th>
+                                <th class="pb-2 font-medium">Name</th>
+                                <th class="pb-2 font-medium">Location</th>
+                                <th class="pb-2 font-medium">Manager</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="b in branchData.branches" :key="b.bhf_id" class="border-b last:border-0">
+                                <td class="py-1.5 font-mono">{{ b.bhf_id }}<span v-if="b.hq" class="ml-1 text-xs text-muted-foreground">(head office)</span></td>
+                                <td class="py-1.5">{{ b.bhf_nm }}</td>
+                                <td class="py-1.5 text-muted-foreground">{{ b.location }}</td>
+                                <td class="py-1.5 text-muted-foreground">{{ b.mgr_nm }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div v-if="branchData.received.length">
+                        <p class="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Stock reported to you by others</p>
+                        <table class="w-full text-sm">
+                            <tbody>
+                                <tr v-for="s in branchData.received" :key="`${s.cust_tpin}-${s.sar_no}`" class="border-b last:border-0">
+                                    <td class="py-1.5">{{ s.ocrn_dt?.slice(0, 10) }}</td>
+                                    <td class="py-1.5 font-mono">TPIN {{ s.cust_tpin }}</td>
+                                    <td class="py-1.5">{{ s.tot_item_cnt }} item(s)</td>
+                                    <td class="py-1.5 text-right">ZMW {{ Number(s.tot_amt).toLocaleString('en-ZM', { minimumFractionDigits: 2 }) }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <Separator />
+                    <div class="flex items-center justify-between gap-4">
+                        <p class="text-sm text-muted-foreground">
+                            <template v-if="branchData.waiting">Waiting for the VSDC bridge to fetch them from ZRA.</template>
+                            <template v-else-if="!company.vsdc_initialized">Initialize the device first.</template>
+                            <template v-else>Last fetched {{ fmtDate(branchData.synced_at) }}. Only changes since then are downloaded.</template>
+                        </p>
+                        <Button v-if="canManage" variant="outline" :disabled="!company.vsdc_initialized || branchData.waiting" @click="syncBranchData">
+                            Fetch from ZRA
+                        </Button>
+                    </div>
+                    <InputError :message="($page.props.errors as Record<string, string>).zra_branch_data" />
                 </CardContent>
             </Card>
         </div>

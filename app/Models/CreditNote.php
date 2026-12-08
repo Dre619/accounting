@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Vsdc\ZraCodeBook;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -15,30 +16,10 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
  */
 class CreditNote extends Model
 {
-    /**
-     * Fallback refund reasons (rfdRsnCd), used until ZRA's own list has been fetched
-     * from the VSDC (see reasons()). Not confirmed against ZRA: sync the codes before going live.
-     */
-    public const REASONS = [
-        '01' => 'Missing quantity',
-        '02' => 'Missing data',
-        '03' => 'Damaged',
-        '04' => 'Wasted',
-        '05' => 'Raw material shortage',
-        '06' => 'Refund',
-        '07' => 'Wrong customer TPIN',
-        '08' => 'Wrong customer name',
-        '09' => 'Wrong amount or price',
-        '10' => 'Wrong quantity',
-        '11' => 'Wrong item(s)',
-        '12' => 'Wrong tax type',
-        '13' => 'Other reason',
-    ];
-
     protected $fillable = [
         'company_id', 'invoice_id', 'contact_id', 'credit_note_number', 'issue_date',
         'reason_code', 'reason_note', 'subtotal', 'tax_amount', 'total', 'created_by',
-        'zra_submitted_at', 'zra_rcpt_no', 'zra_internal_data', 'zra_rcpt_sign', 'zra_sdc_id', 'zra_mrc_no',
+        'zra_submitted_at', 'zra_rcpt_no', 'zra_internal_data', 'zra_rcpt_sign', 'zra_sdc_id', 'zra_mrc_no', 'zra_qr_url', 'zra_invc_no',
     ];
 
     protected $casts = [
@@ -89,7 +70,7 @@ class CreditNote extends Model
 
     public function getReasonLabelAttribute(): string
     {
-        return self::reasons()[$this->reason_code] ?? self::REASONS[$this->reason_code] ?? $this->reason_code;
+        return self::reasons()[$this->reason_code] ?? $this->reason_code;
     }
 
     /**
@@ -100,21 +81,12 @@ class CreditNote extends Model
      */
     public static function reasons(): array
     {
-        return once(function () {
-            $class = config('services.zra.refund_reason_class')
-                ?: ZraCode::query()
-                    ->where(fn ($q) => $q->where('cd_cls_nm', 'like', '%refund%')->orWhere('cd_cls_nm', 'like', '%credit note%'))
-                    ->value('cd_cls');
-
-            $codes = $class ? ZraCode::inClass((string) $class)->pluck('cd_nm', 'cd')->all() : [];
-
-            return $codes ?: self::REASONS;
-        });
+        return app(ZraCodeBook::class)->refundReasons();
     }
 
-    /** Whether reasons() comes from ZRA's synced codes rather than the fallback. */
+    /** Whether reasons() comes from ZRA's fetched codes rather than the fallback. */
     public static function reasonsFromZra(): bool
     {
-        return self::reasons() !== self::REASONS;
+        return app(ZraCodeBook::class)->fromZra('refund_reason');
     }
 }

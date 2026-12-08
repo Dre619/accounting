@@ -198,6 +198,9 @@
     <!-- ZRA Smart Invoice receipt -->
     @if ($invoice->zra_submitted_at)
     <div class="zra-block">
+    @if (!empty($qrSrc))
+        <img src="{{ $qrSrc }}" alt="ZRA receipt QR code" style="float:right; width:96px; height:96px; margin-left:12px;" />
+    @endif
         <div class="zra-label">ZRA Smart Invoice</div>
         <table>
             <tr><td class="key">Receipt No.</td><td><strong>{{ $invoice->zra_rcpt_no }}</strong></td></tr>
@@ -206,6 +209,8 @@
             <tr><td class="key">Date Submitted</td><td>{{ \Carbon\Carbon::parse($invoice->zra_submitted_at)->format('d M Y H:i') }}</td></tr>
         </table>
         <div class="zra-sig"><span style="color:#6b7280;">Signature: </span>{{ $invoice->zra_rcpt_sign }}</div>
+        @if ($invoice->zra_internal_data)<div class="zra-sig"><span style="color:#6b7280;">Internal data: </span>{{ $invoice->zra_internal_data }}</div>@endif
+        <div style="clear:both;"></div>
     </div>
     @endif
 

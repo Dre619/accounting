@@ -23,13 +23,21 @@ interface Contact {
     id: number; name: string; type: string; lifecycle_stage: string; email: string | null; phone: string | null;
     tpin: string | null; address: string | null; city: string | null;
     withholding_tax_applicable: boolean; notes: string | null;
+    zra_taxpayer_name: string | null; zra_taxpayer_status: string | null; zra_checked_at: string | null;
     invoices: Invoice[]; activities: Activity[]; opportunities: Opportunity[]; tasks: Task[];
 }
 
 const props = defineProps<{
     contact: Contact;
     stats: { total_invoiced: number; total_paid: number; outstanding: number };
+    zraCheck: { enabled: boolean; waiting: boolean };
 }>();
+
+const zraStatus: Record<string, string> = { A: 'Active', D: 'Deregistered', NF: 'Not found on ZRA' };
+
+function checkWithZra() {
+    router.post(`/contacts/${props.contact.id}/zra-check`, {}, { preserveScroll: true });
+}
 
 const page = usePage();
 const crmEnabled = computed(() => ((page.props.planFeatures as string[]) ?? []).includes('crm'));
@@ -122,7 +130,19 @@ function fmt(v: string | number) {
                     <dl class="grid grid-cols-2 gap-y-2 text-sm">
                         <dt class="text-muted-foreground">Email</dt>       <dd>{{ contact.email ?? '—' }}</dd>
                         <dt class="text-muted-foreground">Phone</dt>       <dd>{{ contact.phone ?? '—' }}</dd>
-                        <dt class="text-muted-foreground">TPIN</dt>        <dd class="font-mono">{{ contact.tpin ?? '—' }}</dd>
+                        <dt class="text-muted-foreground">TPIN</dt>
+                        <dd>
+                            <span class="font-mono">{{ contact.tpin ?? '—' }}</span>
+                            <Button v-if="zraCheck.enabled && contact.tpin" variant="link" size="sm" class="h-auto px-2 py-0"
+                                :disabled="zraCheck.waiting" @click="checkWithZra">
+                                {{ zraCheck.waiting ? 'Checking with ZRA…' : 'Check with ZRA' }}
+                            </Button>
+                            <p v-if="contact.zra_checked_at" class="text-xs text-muted-foreground">
+                                ZRA: {{ contact.zra_taxpayer_name ?? '' }}
+                                <span :class="contact.zra_taxpayer_status === 'A' ? '' : 'text-destructive'">({{ zraStatus[contact.zra_taxpayer_status ?? ''] ?? contact.zra_taxpayer_status }})</span>,
+                                checked {{ new Date(contact.zra_checked_at).toLocaleDateString() }}
+                            </p>
+                        </dd>
                         <dt class="text-muted-foreground">Address</dt>     <dd>{{ [contact.address, contact.city].filter(Boolean).join(', ') || '—' }}</dd>
                         <dt class="text-muted-foreground">WHT</dt>         <dd>{{ contact.withholding_tax_applicable ? 'Applicable' : 'Not applicable' }}</dd>
                         <dt class="text-muted-foreground">Notes</dt>       <dd>{{ contact.notes ?? '—' }}</dd>

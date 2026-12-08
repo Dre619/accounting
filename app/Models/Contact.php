@@ -13,6 +13,9 @@ class Contact extends Model
     use SoftDeletes;
 
     protected $fillable = [
+        'zra_taxpayer_name',
+        'zra_taxpayer_status',
+        'zra_checked_at',
         'company_id',
         'type',
         'lifecycle_stage',
@@ -36,6 +39,7 @@ class Contact extends Model
     protected $casts = [
         'withholding_tax_applicable' => 'boolean',
         'is_active'                  => 'boolean',
+        'zra_checked_at'             => 'datetime',
     ];
 
     public function company(): BelongsTo

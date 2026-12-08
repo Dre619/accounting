@@ -178,6 +178,7 @@ class BillController extends Controller
             'taxRates'     => $company->taxRates()->active()->vat()
                 ->orderBy('name')->get(['id', 'name', 'code', 'rate']),
             'vsdcEnabled'  => (bool) $company->vsdc_initialized,
+            'zraClassSearch' => $company->vsdc_initialized && \App\Models\ZraItemClass::query()->exists(),
             'goodsCodes'   => GoodsCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'serviceCodes' => ServiceCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'products'     => $company->products()->active()->orderBy('name')

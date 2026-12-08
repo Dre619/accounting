@@ -42,6 +42,9 @@ class Invoice extends Model
         'zra_rcpt_sign',
         'zra_sdc_id',
         'zra_mrc_no',
+        'zra_qr_url',
+        'zra_invc_no',
+        'zra_purchase_code',
         'zra_invoice_path',
     ];
 

@@ -18,6 +18,8 @@ class Product extends Model
         'description',
         'type',
         'unit_of_measure',
+        'zra_qty_unit_cd',
+        'zra_pkg_unit_cd',
         'sales_price',
         'sales_account_id',
         'purchase_account_id',
@@ -27,6 +29,8 @@ class Product extends Model
         'item_type',
         'cls_code_id',
         'quantity_on_hand',
+        'zra_stock_since',
+        'zra_stock_after_movement_id',
         'average_cost',
         'reorder_point',
         'is_active',
@@ -35,6 +39,7 @@ class Product extends Model
     protected $casts = [
         'sales_price'      => 'decimal:2',
         'quantity_on_hand' => 'decimal:3',
+        'zra_stock_since'  => 'datetime',
         'average_cost'     => 'decimal:4',
         'reorder_point'    => 'decimal:3',
         'is_active'        => 'boolean',
@@ -93,6 +98,14 @@ class Product extends Model
     public function scopeActive($query)
     {
         return $query->where('is_active', true);
+    }
+
+    /** The product's ZRA item classification code, or null when none is chosen. */
+    public function itemClsCd(): ?string
+    {
+        $code = $this->item_type === 'goods' ? $this->goodsCode : $this->serviceCode;
+
+        return $code ? (string) $code->hs_code : null;
     }
 
     /** Only inventory-type products carry stock; services/non-inventory do not. */

@@ -75,7 +75,7 @@ class ManualSectionSeeder extends Seeder
                 As soon as your company is saved, we set up:
 
                 - A **Zambian chart of accounts** — assets, liabilities, equity, income and expenses, ready to use.
-                - **Standard tax rates** — Standard VAT (16%), Zero-Rated VAT (0%), and withholding tax rates for dividends (15%), services (15%), non-residents (20%) and rent (10%).
+                - **Standard tax rates** — Standard VAT (16%), Zero-Rated VAT (0%), Zero-Rated Exports (0%), Exempt, and withholding tax rates for dividends (15%), services (15%), non-residents (20%) and rent (10%).
                 - Your **14-day free trial**.
 
                 You can add to or adjust the chart of accounts at any time under **Accounts**.
@@ -305,19 +305,48 @@ class ManualSectionSeeder extends Seeder
 
                 > ZRA Smart Invoice is included in the **Business** plan.
 
-                Smart Invoice sends your invoices electronically to ZRA through the Virtual Sales Data Controller (VSDC).
+                Smart Invoice turns your invoices and credit notes into ZRA fiscal receipts through your Virtual Sales Data Controller (VSDC), and reports your supplier bills as purchases.
 
-                ### Before you start
+                ### Connecting your VSDC
 
-                You'll need your VSDC details from ZRA: the device URL, branch ID and device serial number. Enter these under **Settings**, then **Initialize** the device. You only do this once.
+                1. Open **ZRA Smart Invoice** in the menu and enter your branch ID (`000` for the head office) and the VSDC's device serial number.
+                2. If your VSDC runs on a computer in your office, download the **CloudOne VSDC Bridge** installer on that computer and run it. Click **Connect**, start in **Log only** mode to test, then switch to **Sandbox** or **Live**.
+                3. Click **Initialize device**. ZRA returns your SDC ID and MRC number, which are printed on every receipt.
+                4. Click **Fetch from ZRA** to download ZRA's code lists and item classifications.
 
-                ### Sending an invoice
+                ### Preparing products
 
-                Open a saved invoice and choose **Submit to ZRA**. Once accepted, the ZRA details are stored against the invoice and appear on the printed copy.
+                Each line sent to ZRA needs a **ZRA item type** (goods or service) and a **ZRA classification code**. Set them on your products, or on each line. Type in the classification picker to search ZRA's list. The tax rate on a line sets its ZRA VAT category: Standard 16% (A), Zero-Rated (C3), Zero-Rated Exports (C1) or Exempt (D).
 
-                If a submission fails, the error from ZRA is shown so you can correct the invoice and try again. Bills from suppliers can be submitted the same way.
+                CloudOne registers each item with ZRA automatically, with a permanent item code, the first time it is used.
 
-                If you get stuck with device setup, contact support — an administrator can check your VSDC configuration for you.
+                ### Submitting documents
+
+                - **Invoices:** issue the invoice, then choose **Submit to ZRA**. Record any payment first: the payment method sent to ZRA follows the payments on the invoice. For a business customer, enter the **ZRA purchase code** they give you.
+                - **Credit notes:** open the invoice, choose **Credit Note**, pick a refund reason and the quantities, then **Submit to ZRA**. The invoice must be on ZRA first.
+                - **Bills:** approve the bill, then choose **Submit to ZRA**.
+
+                Once accepted, the printed document shows the ZRA receipt number, SDC ID, MRC number, signature and a QR code that opens ZRA's receipt check page. An invoice on ZRA can't be edited or voided: correct it with a credit note.
+
+                ### Stock
+
+                CloudOne reports the stock of every inventory product that has a classification code to ZRA every five minutes: each invoice, bill, credit note and adjustment that moves it, and the quantity left. A product's first report is the stock it holds at that moment. The **Stock reported to ZRA** card shows what was sent; **Report stock now** sends it straight away.
+
+                ### Purchases and imports from ZRA
+
+                When a supplier sells to you on Smart Invoice, or customs clears goods for you, ZRA expects you to accept or reject it. Open **ZRA Smart Invoice → Purchases and imports from ZRA** and choose **Fetch from ZRA**.
+
+                - **Purchases:** choose **Record as bill** to get a draft bill filled in from the supplier's invoice. Check it, approve it, then **Submit to ZRA** to accept the purchase. Or choose **Reject** if you did not make it.
+                - **Imports:** choose the product the goods are (it needs a ZRA classification code) and **Accept**, or **Reject**. Record the goods in your books as usual, with the bill for them.
+
+                ### Checking with ZRA
+
+                - **A customer's TPIN:** on the contact, choose **Check with ZRA** to see the name ZRA holds and whether the taxpayer is active.
+                - **Your branch:** on the **ZRA Smart Invoice** page, **Fetch from ZRA** under **Your branch on ZRA** shows your branches, your items confirmed by ZRA, and stock other taxpayers reported to you.
+
+                ### When something fails
+
+                The **ZRA Smart Invoice** page lists documents waiting, being sent and failed, with ZRA's error message. Correct the cause and submit again, or use **Retry failed**. If you get stuck, contact support.
                 MD,
             ],
             [

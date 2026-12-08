@@ -17,6 +17,7 @@ class Bill extends Model
         'company_id',
         'contact_id',
         'purchase_order_id',
+        'zra_purchase_id',
         'bill_number',
         'reference',
         'status',
@@ -36,6 +37,7 @@ class Bill extends Model
         'voided_at',
         'zra_submitted_at',
         'zra_confirmation_no',
+        'zra_invc_no',
     ];
 
     protected $casts = [
@@ -100,6 +102,12 @@ class Bill extends Model
         $this->total      = $this->subtotal + $this->tax_amount - $this->discount_amount;
         $this->amount_due = $this->total - $this->amount_paid - $this->withholding_tax_amount;
         $this->save();
+    }
+
+    /** The sale ZRA reported to the company that this bill records, when it came from ZRA. */
+    public function zraPurchase(): BelongsTo
+    {
+        return $this->belongsTo(ZraPurchase::class);
     }
 
     /** The latest bridge request reporting this bill to ZRA (bridge mode only). */

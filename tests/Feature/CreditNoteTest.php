@@ -114,7 +114,7 @@ class CreditNoteTest extends TestCase
 
     private function onZra(Invoice $invoice, int $rcptNo = 15): void
     {
-        $invoice->update(['zra_submitted_at' => now(), 'zra_rcpt_no' => $rcptNo]);
+        $invoice->update(['zra_submitted_at' => now(), 'zra_rcpt_no' => $rcptNo, 'zra_invc_no' => 7]);
     }
 
     /** The sales jobs the agent is handed (item registrations ahead of them are covered in ZraItemRegistrationTest). */
@@ -296,7 +296,8 @@ class CreditNoteTest extends TestCase
         $this->assertSame('/trnsSales/saveSales', $job['endpoint']);
         $payload = $job['payload'];
         $this->assertSame('R', $payload['rcptTyCd']);
-        $this->assertSame(15, $payload['orgInvcNo']);
+        $this->assertSame(7, $payload['orgInvcNo'], 'the VSDC invoice number of the sale');
+        $this->assertSame(1, $payload['invcNo'], 'refunds are numbered with sales');
         $this->assertSame('CN-0001', $payload['cisInvcNo']);
         $this->assertSame('06', $payload['rfdRsnCd']);
         $this->assertNotNull($payload['rfdDt']);

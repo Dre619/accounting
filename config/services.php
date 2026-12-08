@@ -42,9 +42,19 @@ return [
 
     // ZRA Smart Invoice code lists (fetched from the VSDC into zra_codes).
     'zra' => [
-        // Code class (cdCls) holding the credit note / refund reasons. When unset, the class
-        // whose name mentions refunds or credit notes is used; until codes are synced, a built-in list.
-        'refund_reason_class' => env('ZRA_REFUND_REASON_CLASS'),
+        // Which code class (cdCls) holds each list. When unset, the class whose name
+        // mentions it is used (see App\Services\Vsdc\ZraCodeBook); until codes are fetched, built-in lists.
+        'code_classes' => [
+            'refund_reason' => env('ZRA_REFUND_REASON_CLASS', '32'),
+            'payment_type'  => env('ZRA_PAYMENT_TYPE_CLASS', '07'),
+            'quantity_unit' => env('ZRA_QUANTITY_UNIT_CLASS', '10'),
+            'packing_unit'  => env('ZRA_PACKING_UNIT_CLASS', '17'),
+            'country'       => env('ZRA_COUNTRY_CLASS', '05'),
+        ],
+
+        // ZRA's receipt check page that the QR code on a fiscal receipt opens; the VSDC's own
+        // QR URL is used instead when its answer carries one. Production: set ZRA_RECEIPT_URL.
+        'receipt_url' => env('ZRA_RECEIPT_URL', 'https://sandboxportal.zra.org.zm/common/link/ebm/receipt/indexEbmReceiptData?Data='),
     ],
 
 ];

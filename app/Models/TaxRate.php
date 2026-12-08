@@ -13,6 +13,7 @@ class TaxRate extends Model
         'code',
         'type',
         'rate',
+        'zra_vat_cat',
         'effective_from',
         'effective_to',
         'is_compound',
@@ -30,6 +31,19 @@ class TaxRate extends Model
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
+    }
+
+    /**
+     * The ZRA VAT category this rate is reported under. Rates set up before categories
+     * were recorded fall back to their percentage: 16% standard (A), 0% zero-rated (C3).
+     */
+    public function zraVatCategory(): string
+    {
+        return $this->zra_vat_cat ?: match ((int) round((float) $this->rate)) {
+            16      => 'A',
+            0       => 'C3',
+            default => 'D',
+        };
     }
 
     public function scopeActive($query)

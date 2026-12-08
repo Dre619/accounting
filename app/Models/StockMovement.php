@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 class StockMovement extends Model
 {
     protected $fillable = [
+        'zra_stock_report_id',
         'company_id',
         'product_id',
         'warehouse_id',

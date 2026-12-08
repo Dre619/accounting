@@ -46,7 +46,7 @@ interface Company {
 
 interface CreditNoteRow { id: number; credit_note_number: string; issue_date: string; reason_code: string; total: string; zra_submitted_at: string | null }
 
-const props = defineProps<{ invoice: Invoice; company: Company; zraQueue: ZraQueue | null; creditNotes: CreditNoteRow[] }>();
+const props = defineProps<{ invoice: Invoice; company: Company; zraQueue: ZraQueue | null; zraQr: string | null; creditNotes: CreditNoteRow[] }>();
 
 const bankRows = computed(() => ([
     ['Bank', props.company.bank_name],
@@ -283,6 +283,7 @@ function emailInvoice() {
                         <p class="text-xs text-muted-foreground mt-2 break-all">
                             <span class="font-medium">Signature: </span>{{ invoice.zra_rcpt_sign }}
                         </p>
+                        <img v-if="zraQr" :src="zraQr" alt="ZRA receipt QR code" class="mt-3 h-28 w-28" />
                     </div>
 
                     <!-- Payment details -->

@@ -121,6 +121,9 @@
 
     @if ($note->zra_submitted_at)
     <div class="zra-block">
+    @if (!empty($qrSrc))
+        <img src="{{ $qrSrc }}" alt="ZRA receipt QR code" style="float:right; width:96px; height:96px; margin-left:12px;" />
+    @endif
         <div class="zra-label">ZRA Smart Invoice — Credit Note</div>
         <table>
             <tr><td class="key">Receipt No.</td><td><strong>{{ $note->zra_rcpt_no }}</strong></td></tr>
@@ -129,6 +132,8 @@
             <tr><td class="key">Date Submitted</td><td>{{ $note->zra_submitted_at->format('d M Y H:i') }}</td></tr>
         </table>
         <div class="zra-sig"><span style="color:#6b7280;">Signature: </span>{{ $note->zra_rcpt_sign }}</div>
+        @if ($note->zra_internal_data)<div class="zra-sig"><span style="color:#6b7280;">Internal data: </span>{{ $note->zra_internal_data }}</div>@endif
+        <div style="clear:both;"></div>
     </div>
     @endif
 </div>

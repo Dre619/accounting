@@ -25,12 +25,28 @@ class VsdcRequest extends Model
     public const KIND_SALE = 'sale';
     public const KIND_PURCHASE = 'purchase';
     public const KIND_CREDIT_NOTE = 'credit_note';
-    /** Registering an item (items/saveItem); its document is the ZraItem. */
+    /** Registering an item (items/saveItems); its document is the ZraItem. */
     public const KIND_ITEM = 'item';
     /** Fetching ZRA's standard codes; no document. */
     public const KIND_CODES = 'codes';
     /** Fetching ZRA's item classifications; no document. */
     public const KIND_ITEM_CLASSES = 'item_classes';
+    /** Reporting a stock in/out document (stock/saveStockItems); its document is the ZraStockReport. */
+    public const KIND_STOCK_IO = 'stock_io';
+    /** Reporting a product's quantity left (stockMaster/saveStockMaster); its document is the Product. */
+    public const KIND_STOCK_MASTER = 'stock_master';
+    /** Checking a TPIN with ZRA (customers/selectCustomer); its document is the Contact. */
+    public const KIND_CUSTOMER = 'customer';
+    /** Fetching the company's branches (branches/selectBranches); no document. */
+    public const KIND_BRANCHES = 'branches';
+    /** Fetching the items ZRA holds for the branch (items/selectItems); no document. */
+    public const KIND_ITEMS = 'items';
+    /** Fetching stock movements other taxpayers reported to the branch (stock/selectStockItems); no document. */
+    public const KIND_STOCK_MOVES = 'stock_moves';
+    public const KIND_PURCHASE_SALES = 'purchase_sales';
+    public const KIND_PURCHASE_REJECT = 'purchase_reject';
+    public const KIND_IMPORTS = 'imports';
+    public const KIND_IMPORT_UPDATE = 'import_update';
 
     /** Deliveries allowed before a request stops being retried automatically. */
     public const MAX_ATTEMPTS = 8;

@@ -26,7 +26,7 @@ interface CreditNote {
     zra_sdc_id: string | null; zra_mrc_no: string | null;
 }
 
-const props = defineProps<{ creditNote: CreditNote; zraQueue: ZraQueue | null; zraEnabled: boolean }>();
+const props = defineProps<{ creditNote: CreditNote; zraQueue: ZraQueue | null; zraQr: string | null; zraEnabled: boolean }>();
 
 const zraBusy = computed(() => props.zraQueue?.status === 'queued' || props.zraQueue?.status === 'delivering');
 
@@ -147,6 +147,7 @@ function submitToZra() {
                         <p class="text-xs text-muted-foreground mt-2 break-all">
                             <span class="font-medium">Signature: </span>{{ creditNote.zra_rcpt_sign }}
                         </p>
+                        <img v-if="zraQr" :src="zraQr" alt="ZRA receipt QR code" class="mt-3 h-28 w-28" />
                     </div>
                 </CardContent>
             </Card>

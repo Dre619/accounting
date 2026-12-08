@@ -6,6 +6,7 @@ use App\Models\GoodsCode;
 use App\Models\Product;
 use App\Models\ServiceCode;
 use App\Services\StockService;
+use App\Services\Vsdc\ZraCodeBook;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -166,7 +167,17 @@ class ProductController extends Controller
                 ->orderBy('name')->get(['id', 'name', 'code', 'rate']),
             'goodsCodes'   => GoodsCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'serviceCodes' => ServiceCode::orderBy('name')->get(['id', 'name', 'hs_code']),
+            // ZRA's units, once its code lists are fetched (empty until then).
+            'zraClassSearch' => $company->vsdc_initialized && \App\Models\ZraItemClass::query()->exists(),
+            'zraQtyUnits'  => $this->options(app(ZraCodeBook::class)->quantityUnits()),
+            'zraPkgUnits'  => $this->options(app(ZraCodeBook::class)->packingUnits()),
         ];
+    }
+
+    /** @param  array<string, string>  $codes  @return list<array{code: string, name: string}> */
+    private function options(array $codes): array
+    {
+        return collect($codes)->map(fn ($name, $code) => ['code' => (string) $code, 'name' => $name])->values()->all();
     }
 
     private function validated(Request $request, ?Product $product = null): array
@@ -180,6 +191,8 @@ class ProductController extends Controller
             'description'          => ['nullable', 'string', 'max:1000'],
             'type'                 => ['required', 'in:inventory,service,non_inventory'],
             'unit_of_measure'      => ['nullable', 'string', 'max:20'],
+            'zra_qty_unit_cd'      => ['nullable', 'string', 'max:5', Rule::in(array_map('strval', array_keys(app(ZraCodeBook::class)->quantityUnits())))],
+            'zra_pkg_unit_cd'      => ['nullable', 'string', 'max:5', Rule::in(array_map('strval', array_keys(app(ZraCodeBook::class)->packingUnits())))],
             'sales_price'          => ['nullable', 'numeric', 'min:0'],
             'sales_account_id'     => ['nullable', 'integer'],
             'purchase_account_id'  => ['nullable', 'integer'],

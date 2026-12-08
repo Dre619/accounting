@@ -20,7 +20,7 @@ class ZraItemRegistry
 {
     public const COUNTRY = 'ZM';
 
-    // The units every line is reported with today. Moving them onto products is a separate change.
+    // Units for items whose product does not name ZRA units (and for typed-in lines): unit, per piece.
     public const PKG_UNIT = 'NT';
     public const QTY_UNIT = 'BA';
 
@@ -35,19 +35,23 @@ class ZraItemRegistry
     {
         $product = $productId ? Product::withTrashed()->where('company_id', $company->id)->find($productId) : null;
         $name = $product?->name ?: $name;
+        $units = [
+            'pkg_unit_cd' => $product?->zra_pkg_unit_cd ?: self::PKG_UNIT,
+            'qty_unit_cd' => $product?->zra_qty_unit_cd ?: self::QTY_UNIT,
+        ];
         $key = $product ? null : $this->matchKey($name, $clsCd);
 
         $existing = $this->find($company, $product?->id, $key);
         if ($existing) {
-            return $this->refresh($existing, $name, $clsCd, $vatCatCd);
+            return $this->refresh($existing, $name, $clsCd, $vatCatCd, $units);
         }
 
-        return DB::transaction(function () use ($company, $product, $key, $itemType, $name, $clsCd, $vatCatCd, $price) {
+        return DB::transaction(function () use ($company, $product, $key, $itemType, $name, $clsCd, $vatCatCd, $price, $units) {
             // Serialise numbering for the company; another request may have created the item meanwhile.
             Company::whereKey($company->id)->lockForUpdate()->first();
 
             if ($existing = $this->find($company, $product?->id, $key)) {
-                return $this->refresh($existing, $name, $clsCd, $vatCatCd);
+                return $this->refresh($existing, $name, $clsCd, $vatCatCd, $units);
             }
 
             $tyCd = $itemType === 'goods' ? '2' : '3';
@@ -56,12 +60,12 @@ class ZraItemRegistry
                 'company_id'  => $company->id,
                 'product_id'  => $product?->id,
                 'match_key'   => $key,
-                'item_cd'     => self::COUNTRY.$tyCd.self::PKG_UNIT.self::QTY_UNIT.str_pad((string) $this->nextNumber($company), 7, '0', STR_PAD_LEFT),
+                'item_cd'     => self::COUNTRY.$tyCd.$units['pkg_unit_cd'].$units['qty_unit_cd'].str_pad((string) $this->nextNumber($company), 7, '0', STR_PAD_LEFT),
                 'item_nm'     => mb_substr($name, 0, 200),
                 'item_cls_cd' => $clsCd,
                 'item_ty_cd'  => $tyCd,
-                'pkg_unit_cd' => self::PKG_UNIT,
-                'qty_unit_cd' => self::QTY_UNIT,
+                'pkg_unit_cd' => $units['pkg_unit_cd'],
+                'qty_unit_cd' => $units['qty_unit_cd'],
                 'vat_cat_cd'  => $vatCatCd,
                 'dft_prc'     => round($price, 2),
             ]);
@@ -81,12 +85,20 @@ class ZraItemRegistry
      * A typed-in item is found by its name, so only a product can be renamed; a
      * price change alone is not reported (the price is on every sale line anyway).
      */
-    private function refresh(ZraItem $item, string $name, string $clsCd, string $vatCatCd): ZraItem
+    private function refresh(ZraItem $item, string $name, string $clsCd, string $vatCatCd, array $units): ZraItem
     {
         $name = $item->product_id ? mb_substr($name, 0, 200) : $item->item_nm;
+        // A typed-in line has no units of its own: it keeps those it was registered with.
+        $units = $item->product_id ? $units : $item->only('pkg_unit_cd', 'qty_unit_cd');
 
-        if ($item->item_nm !== $name || $item->item_cls_cd !== $clsCd || $item->vat_cat_cd !== $vatCatCd) {
-            $item->update(['item_nm' => $name, 'item_cls_cd' => $clsCd, 'vat_cat_cd' => $vatCatCd, 'registered_at' => null]);
+        $changes = array_diff_assoc(
+            ['item_nm' => $name, 'item_cls_cd' => $clsCd, 'vat_cat_cd' => $vatCatCd] + $units,
+            $item->only('item_nm', 'item_cls_cd', 'vat_cat_cd', 'pkg_unit_cd', 'qty_unit_cd'),
+        );
+
+        // The code keeps the units it was made with; ZRA is told the new ones.
+        if ($changes !== []) {
+            $item->update($changes + ['registered_at' => null]);
         }
 
         return $item;

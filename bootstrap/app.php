@@ -35,6 +35,12 @@ return Application::configure(basePath: dirname(__DIR__))
             ->withoutOverlapping()
             ->runInBackground();
 
+        // Report stock movements to ZRA (Smart Invoice) every 5 minutes
+        $schedule->command('zra:report-stock')
+            ->everyFiveMinutes()
+            ->withoutOverlapping()
+            ->runInBackground();
+
         // Expire overdue subscriptions every day at 00:05
         $schedule->command('subscriptions:expire')
             ->dailyAt('00:05')

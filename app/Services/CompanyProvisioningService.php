@@ -24,8 +24,10 @@ class CompanyProvisioningService
     private function createTaxRates(Company $company): void
     {
         $rates = [
-            ['name' => 'Standard VAT (16%)',          'code' => 'VAT16',  'type' => 'vat',         'rate' => 16.00],
-            ['name' => 'Zero-Rated VAT (0%)',          'code' => 'VAT0',   'type' => 'vat',         'rate' => 0.00],
+            ['name' => 'Standard VAT (16%)',          'code' => 'VAT16',  'type' => 'vat',         'rate' => 16.00, 'zra_vat_cat' => 'A'],
+            ['name' => 'Zero-Rated VAT (0%)',          'code' => 'VAT0',   'type' => 'vat',         'rate' => 0.00,  'zra_vat_cat' => 'C3'],
+            ['name' => 'Zero-Rated Exports (0%)',      'code' => 'VAT0X',  'type' => 'vat',         'rate' => 0.00,  'zra_vat_cat' => 'C1'],
+            ['name' => 'Exempt (0%)',                  'code' => 'VATEX',  'type' => 'vat',         'rate' => 0.00,  'zra_vat_cat' => 'D'],
             ['name' => 'WHT - Dividends (15%)',        'code' => 'WHT15',  'type' => 'withholding', 'rate' => 15.00],
             ['name' => 'WHT - Services (15%)',         'code' => 'WHT15S', 'type' => 'withholding', 'rate' => 15.00],
             ['name' => 'WHT - Non-Resident (20%)',     'code' => 'WHT20',  'type' => 'withholding', 'rate' => 20.00],

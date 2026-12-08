@@ -37,10 +37,18 @@ class Company extends Model
         'vsdc_initialized',
         'vsdc_sdc_id',
         'vsdc_mrc_no',
+        'vsdc_last_sale_invc_no',
+        'vsdc_last_pchs_invc_no',
         'vsdc_status',
         'vsdc_last_seen_at',
         'zra_codes_synced_at',
         'zra_item_classes_synced_at',
+        'vsdc_last_sar_no',
+        'zra_branches_synced_at',
+        'zra_items_synced_at',
+        'zra_stock_moves_synced_at',
+        'zra_purchases_synced_at',
+        'zra_imports_synced_at',
         'vsdc_mode',
         'vsdc_bridge_seen_at',
         'vsdc_bridge_version',
@@ -96,6 +104,11 @@ class Company extends Model
         'vsdc_bridge_setup_expires_at' => 'datetime',
         'zra_codes_synced_at' => 'datetime',
         'zra_item_classes_synced_at' => 'datetime',
+        'zra_branches_synced_at'     => 'datetime',
+        'zra_items_synced_at'        => 'datetime',
+        'zra_stock_moves_synced_at'  => 'datetime',
+        'zra_purchases_synced_at' => 'datetime',
+        'zra_imports_synced_at' => 'datetime',
     ];
 
     /** How long a bridge setup code (and the installer carrying it) stays valid. */
@@ -152,6 +165,36 @@ class Company extends Model
     public function journalEntries(): HasMany
     {
         return $this->hasMany(JournalEntry::class);
+    }
+
+    public function zraItems(): HasMany
+    {
+        return $this->hasMany(ZraItem::class);
+    }
+
+    public function zraPurchases(): HasMany
+    {
+        return $this->hasMany(ZraPurchase::class);
+    }
+
+    public function zraImportItems(): HasMany
+    {
+        return $this->hasMany(ZraImportItem::class);
+    }
+
+    public function zraBranches(): HasMany
+    {
+        return $this->hasMany(ZraBranch::class)->orderBy('bhf_id');
+    }
+
+    public function zraStockReports(): HasMany
+    {
+        return $this->hasMany(ZraStockReport::class);
+    }
+
+    public function zraReceivedStock(): HasMany
+    {
+        return $this->hasMany(ZraReceivedStock::class);
     }
 
     public function subscriptions(): HasMany

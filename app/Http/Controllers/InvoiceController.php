@@ -9,6 +9,7 @@ use App\Models\Invoice;
 use App\Models\ServiceCode;
 use App\Services\DocumentPdfService;
 use App\Services\InvoiceService;
+use App\Services\Vsdc\ZraReceiptQr;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -89,6 +90,7 @@ class InvoiceController extends Controller
                 ...Company::PAYMENT_DETAIL_FIELDS,
             ),
             'zraQueue' => $invoice->vsdcRequest?->toStatusArray(),
+            'zraQr'    => app(ZraReceiptQr::class)->dataUri($invoice),
             'creditNotes' => $invoice->creditNotes()
                 ->orderBy('id')
                 ->get(['id', 'credit_note_number', 'issue_date', 'reason_code', 'total', 'zra_submitted_at']),
@@ -168,7 +170,7 @@ class InvoiceController extends Controller
 
         return $pdf->streamInline(
             'invoices.print',
-            compact('invoice', 'company', 'logoSrc'),
+            compact('invoice', 'company', 'logoSrc') + ['qrSrc' => app(ZraReceiptQr::class)->dataUri($invoice)],
             "Invoice-{$invoice->invoice_number}.pdf",
         );
     }
@@ -205,6 +207,7 @@ class InvoiceController extends Controller
                     ->orderBy('name')
                     ->get(['id', 'name', 'code', 'rate']),
             'vsdcEnabled'  => (bool) $company->vsdc_initialized,
+            'zraClassSearch' => $company->vsdc_initialized && \App\Models\ZraItemClass::query()->exists(),
             'goodsCodes'   => GoodsCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'serviceCodes' => ServiceCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'products'     => $company->products()->active()->orderBy('name')
@@ -220,6 +223,7 @@ class InvoiceController extends Controller
             'issue_date'      => ['required', 'date'],
             'due_date'        => ['required', 'date', 'after_or_equal:issue_date'],
             'reference'       => ['nullable', 'string', 'max:100'],
+            'zra_purchase_code' => ['nullable', 'string', 'max:6'],
             'notes'           => ['nullable', 'string', 'max:2000'],
             'footer'          => ['nullable', 'string', 'max:500'],
             'discount_amount' => ['nullable', 'numeric', 'min:0'],

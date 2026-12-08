@@ -15,7 +15,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // One reading of ZRA's code lists per request or job.
+        $this->app->scoped(\App\Services\Vsdc\ZraCodeBook::class);
     }
 
     /**

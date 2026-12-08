@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\SubmitZraSaleJob;
 use App\Models\Company;
+use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\VsdcRequest;
 use App\Models\ZraCode;
@@ -59,7 +60,92 @@ class ZraVsdcController extends Controller
                     ->whereIn('status', [VsdcRequest::STATUS_QUEUED, VsdcRequest::STATUS_DELIVERING])
                     ->exists(),
             ],
+            'branchData' => [
+                'synced_at' => $company->zra_branches_synced_at?->toIso8601String(),
+                'branches'  => $company->zraBranches()->get(['bhf_id', 'bhf_nm', 'bhf_stts_cd', 'hq', 'location', 'mgr_nm']),
+                'items'     => [
+                    'registered' => $company->zraItems()->whereNotNull('registered_at')->count(),
+                    'confirmed'  => $company->zraItems()->whereNotNull('zra_confirmed_at')->count(),
+                ],
+                'received'  => $company->zraReceivedStock()->latest('ocrn_dt')->limit(10)
+                    ->get(['cust_tpin', 'sar_no', 'ocrn_dt', 'tot_item_cnt', 'tot_amt', 'remark']),
+                'waiting'   => $company->vsdcRequests()
+                    ->whereIn('kind', [VsdcRequest::KIND_BRANCHES, VsdcRequest::KIND_ITEMS, VsdcRequest::KIND_STOCK_MOVES])
+                    ->whereIn('status', [VsdcRequest::STATUS_QUEUED, VsdcRequest::STATUS_DELIVERING])
+                    ->exists(),
+            ],
+            'incoming' => [
+                'purchases' => $company->zraPurchases()->where('status', 'pending')->whereNull('bill_id')->count(),
+                'imports'   => $company->zraImportItems()->whereIn('status', ['1', '2'])->count(),
+            ],
+            'stock' => [
+                'reported'      => $company->zraStockReports()->whereNotNull('reported_at')->count(),
+                'waiting'       => $company->zraStockReports()->whereNull('reported_at')->count(),
+                'products'      => $company->products()->where('type', 'inventory')->whereNotNull('zra_stock_since')->count(),
+                'unclassified'  => $company->products()->where('type', 'inventory')->whereNull('cls_code_id')->count(),
+                'recent'        => $company->zraStockReports()->with('vsdcRequest')->latest('sar_no')->limit(10)->get()
+                    ->map(fn (\App\Models\ZraStockReport $r) => [
+                        'sar_no'      => $r->sar_no,
+                        'type'        => \App\Models\ZraStockReport::TYPES[$r->sar_ty_cd] ?? $r->sar_ty_cd,
+                        'date'        => $r->ocrn_dt->toDateString(),
+                        'remark'      => $r->remark,
+                        'reported_at' => $r->reported_at?->toIso8601String(),
+                        'status'      => $r->reported_at ? 'reported' : ($r->vsdcRequest?->status ?? 'waiting'),
+                    ]),
+            ],
         ]);
+    }
+
+    /** Fetch the company's branches, its items on ZRA and stock reported to it. */
+    public function syncBranchData(Request $request): RedirectResponse
+    {
+        $company = $this->managedCompany($request);
+
+        try {
+            $result = $this->vsdc->syncBranchData($company);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['zra_branch_data' => $e->getMessage()]);
+        }
+
+        return back()->with('success', $result === null
+            ? 'Queued. The VSDC bridge will fetch your branches, items and stock from ZRA.'
+            : "Fetched from ZRA: {$result['branches']} branch(es), {$result['items']} item(s), {$result['stock_moves']} stock movement(s).");
+    }
+
+    /** Report stock movements to ZRA now rather than at the next scheduled run. */
+    public function reportStock(Request $request): RedirectResponse
+    {
+        $company = $this->managedCompany($request);
+
+        try {
+            $sent = $this->vsdc->reportStock($company);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['zra_stock' => $e->getMessage()]);
+        }
+
+        return back()->with('success', match (true) {
+            $sent === 0                  => 'Stock on ZRA is up to date.',
+            $company->usesVsdcBridge()   => "{$sent} stock document(s) queued. The VSDC bridge will report them to ZRA.",
+            default                      => "{$sent} stock document(s) reported to ZRA.",
+        });
+    }
+
+    /** Check a contact's TPIN with ZRA. */
+    public function checkTaxpayer(Request $request, Contact $contact): RedirectResponse
+    {
+        abort_unless($contact->company_id === $request->user()->currentCompany->id, 403);
+
+        try {
+            $found = $this->vsdc->checkTaxpayer($contact);
+        } catch (RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', match (true) {
+            $found === null => 'Queued. The VSDC bridge will check the TPIN with ZRA.',
+            $found === []   => "ZRA has no taxpayer with TPIN {$contact->tpin}.",
+            default         => 'ZRA knows this TPIN as '.($found['taxprNm'] ?? 'a registered taxpayer').'.',
+        });
     }
 
     /** Fetch ZRA's standard codes and item classifications through the company's VSDC. */

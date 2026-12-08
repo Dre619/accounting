@@ -194,6 +194,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::post('zra/bridge/retry', [ZraVsdcController::class, 'retryFailed'])->name('zra.bridge.retry');
                 Route::post('zra/bridge/resend-logged', [ZraVsdcController::class, 'resendLogged'])->name('zra.bridge.resend-logged');
                 Route::post('zra/codes/sync', [ZraVsdcController::class, 'syncCodes'])->name('zra.codes.sync');
+                Route::post('zra/branch-data/sync', [ZraVsdcController::class, 'syncBranchData'])->name('zra.branch-data.sync');
+                Route::post('zra/stock/report', [ZraVsdcController::class, 'reportStock'])->name('zra.stock.report');
+                Route::get('zra/incoming', [\App\Http\Controllers\ZraIncomingController::class, 'index'])->name('zra.incoming');
+                Route::post('zra/incoming/sync', [\App\Http\Controllers\ZraIncomingController::class, 'sync'])->name('zra.incoming.sync');
+                Route::post('zra/purchases/{purchase}/bill', [\App\Http\Controllers\ZraIncomingController::class, 'recordAsBill'])->name('zra.purchases.bill');
+                Route::post('zra/purchases/{purchase}/reject', [\App\Http\Controllers\ZraIncomingController::class, 'rejectPurchase'])->name('zra.purchases.reject');
+                Route::post('zra/imports/{import}/decide', [\App\Http\Controllers\ZraIncomingController::class, 'decideImport'])->name('zra.imports.decide');
+                Route::post('contacts/{contact}/zra-check', [ZraVsdcController::class, 'checkTaxpayer'])->name('contacts.zra-check');
+                Route::get('zra/item-classes', [\App\Http\Controllers\ZraItemClassController::class, 'search'])->name('zra.item-classes.search');
+                Route::post('zra/item-classes/select', [\App\Http\Controllers\ZraItemClassController::class, 'select'])->name('zra.item-classes.select');
             });
 
             // Employees & Payroll (Business only)

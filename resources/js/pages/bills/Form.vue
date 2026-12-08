@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { Plus, Trash2 } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import InputError from '@/components/InputError.vue';
+import ZraClassPicker from '@/components/ZraClassPicker.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import * as bills from '@/routes/bills';
 
@@ -18,7 +19,7 @@ interface Product  { id: number; sku: string|null; name: string; type: string; p
 interface BillItem { id?: number; description: string; account_id: number|null; product_id: number|null; tax_rate_id: number|null; quantity: number; unit_price: number; discount_percent: number; item_type: 'goods'|'service'; cls_code_id: number|null }
 interface Bill     { id: number; contact_id: number; bill_number: string|null; reference: string|null; issue_date: string; due_date: string; notes: string|null; discount_amount: number; items: (BillItem & { subtotal: number; tax_amount: number; total: number })[] }
 
-const props = defineProps<{ bill: Bill|null; contacts: Contact[]; accounts: Account[]; taxRates: TaxRate[]; vsdcEnabled: boolean; goodsCodes: ClsCode[]; serviceCodes: ClsCode[]; products: Product[] }>();
+const props = defineProps<{ bill: Bill|null; contacts: Contact[]; accounts: Account[]; taxRates: TaxRate[]; vsdcEnabled: boolean; zraClassSearch: boolean; goodsCodes: ClsCode[]; serviceCodes: ClsCode[]; products: Product[] }>();
 
 const isEdit = !!props.bill;
 const today  = new Date().toISOString().slice(0, 10);
@@ -37,25 +38,8 @@ function onProductChange(item: BillItem) {
     if (Number(p.average_cost) > 0) item.unit_price = Number(p.average_cost);
 }
 
-const clsSearch = ref<string[]>([]);
-const clsOpen   = ref<boolean[]>([]);
-
 function clsOptions(item: BillItem) { return item.item_type === 'goods' ? props.goodsCodes : props.serviceCodes; }
-function filteredClsOptions(item: BillItem, i: number) {
-    const q = (clsSearch.value[i] ?? '').toLowerCase();
-    if (!q) return clsOptions(item);
-    return clsOptions(item).filter(c => c.name.toLowerCase().includes(q) || String(c.hs_code).includes(q));
-}
-function toggleCls(i: number) {
-    const opening = !clsOpen.value[i];
-    clsOpen.value = [];
-    if (opening) { clsOpen.value[i] = true; clsSearch.value[i] = ''; }
-}
-function closeCls(i: number)  { clsOpen.value[i] = false; clsSearch.value[i] = ''; }
-function selectCls(item: BillItem, i: number, id: number) { item.cls_code_id = id; clsOpen.value[i] = false; clsSearch.value[i] = ''; }
-function clearCls(item: BillItem, i: number)  { item.cls_code_id = null; clsOpen.value[i] = false; clsSearch.value[i] = ''; }
-function selectedClsLabel(item: BillItem) { return item.cls_code_id ? clsOptions(item).find(c => c.id === item.cls_code_id) ?? null : null; }
-function onItemTypeChange(item: BillItem, i: number) { item.cls_code_id = null; clsSearch.value[i] = ''; clsOpen.value[i] = false; }
+function onItemTypeChange(item: BillItem) { item.cls_code_id = null; }
 
 const form = useForm({
     contact_id:      props.bill?.contact_id ?? null as number|null,
@@ -167,41 +151,13 @@ function fmt(v: number) { return v.toLocaleString('en-ZM', { minimumFractionDigi
 
                             <!-- Item Type + ZRA Code — only for VSDC-registered companies -->
                             <template v-if="vsdcEnabled">
-                                <select v-model="item.item_type" @change="onItemTypeChange(item, i)"
+                                <select v-model="item.item_type" @change="onItemTypeChange(item)"
                                     class="h-9 w-full rounded-md border border-input bg-transparent px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                                     <option value="service">Service</option>
                                     <option value="goods">Goods</option>
                                 </select>
 
-                                <div class="relative">
-                                    <div v-if="clsOpen[i]" class="fixed inset-0 z-40" @click="closeCls(i)" />
-                                    <button type="button"
-                                        class="flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-2 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                                        @click="toggleCls(i)">
-                                        <span v-if="selectedClsLabel(item)" class="truncate text-left">{{ selectedClsLabel(item)!.name }}</span>
-                                        <span v-else class="text-muted-foreground truncate">Select ZRA code…</span>
-                                        <svg class="ml-1 h-4 w-4 shrink-0 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-                                    </button>
-                                    <div v-if="clsOpen[i]" class="absolute z-50 mt-1 w-72 rounded-md border border-input bg-popover shadow-lg text-sm">
-                                        <div class="p-2 border-b border-input">
-                                            <input v-model="clsSearch[i]" type="text" placeholder="Type to filter…" autofocus
-                                                class="w-full rounded-sm border border-input bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring" />
-                                        </div>
-                                        <ul class="max-h-52 overflow-y-auto">
-                                            <li><button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-muted-foreground hover:bg-accent italic" @click="clearCls(item, i)">— None</button></li>
-                                            <li v-for="c in filteredClsOptions(item, i)" :key="c.id">
-                                                <button type="button"
-                                                    class="flex w-full items-start gap-2 px-3 py-2 hover:bg-accent text-left"
-                                                    :class="{ 'bg-accent font-medium': item.cls_code_id === c.id }"
-                                                    @click="selectCls(item, i, c.id)">
-                                                    <span class="font-mono text-xs text-muted-foreground shrink-0 pt-0.5 w-20">{{ c.hs_code }}</span>
-                                                    <span class="leading-snug">{{ c.name }}</span>
-                                                </button>
-                                            </li>
-                                            <li v-if="filteredClsOptions(item, i).length === 0" class="px-3 py-2 text-muted-foreground">No results</li>
-                                        </ul>
-                                    </div>
-                                </div>
+                                <ZraClassPicker v-model="item.cls_code_id" :item-type="item.item_type" :options="clsOptions(item)" :zra-search="zraClassSearch" />
                             </template>
 
                             <select v-model="item.account_id" class="h-9 w-full rounded-md border border-input bg-transparent px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
