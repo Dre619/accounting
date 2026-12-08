@@ -39,6 +39,8 @@ class Company extends Model
         'vsdc_mrc_no',
         'vsdc_status',
         'vsdc_last_seen_at',
+        'zra_codes_synced_at',
+        'zra_item_classes_synced_at',
         'vsdc_mode',
         'vsdc_bridge_seen_at',
         'vsdc_bridge_version',
@@ -92,6 +94,8 @@ class Company extends Model
         'vsdc_last_seen_at'=> 'datetime',
         'vsdc_bridge_seen_at' => 'datetime',
         'vsdc_bridge_setup_expires_at' => 'datetime',
+        'zra_codes_synced_at' => 'datetime',
+        'zra_item_classes_synced_at' => 'datetime',
     ];
 
     /** How long a bridge setup code (and the installer carrying it) stays valid. */

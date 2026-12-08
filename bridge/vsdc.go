@@ -13,8 +13,9 @@ import (
 	"time"
 )
 
-// maxResponseBytes caps how much of a VSDC answer is kept and reported.
-const maxResponseBytes = 512 * 1024
+// maxResponseBytes caps how much of a VSDC answer is kept and reported. ZRA's full
+// item classification list (itemClass/selectItemsClass) runs to a few megabytes.
+const maxResponseBytes = 6 * 1024 * 1024
 
 // endpointPattern is the shape of a VSDC API path, e.g. /trnsSales/saveSales.
 // The agent only ever calls paths under the VSDC address it was configured with,

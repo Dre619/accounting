@@ -16,8 +16,8 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
 class CreditNote extends Model
 {
     /**
-     * ZRA refund reason codes (rfdRsnCd).
-     * TODO: confirm against the codes the VSDC returns from /code/selectCodes once code sync is in place.
+     * Fallback refund reasons (rfdRsnCd), used until ZRA's own list has been fetched
+     * from the VSDC (see reasons()). Not confirmed against ZRA: sync the codes before going live.
      */
     public const REASONS = [
         '01' => 'Missing quantity',
@@ -89,6 +89,32 @@ class CreditNote extends Model
 
     public function getReasonLabelAttribute(): string
     {
-        return self::REASONS[$this->reason_code] ?? $this->reason_code;
+        return self::reasons()[$this->reason_code] ?? self::REASONS[$this->reason_code] ?? $this->reason_code;
+    }
+
+    /**
+     * The refund reasons to offer, code => label: ZRA's own list when it has been
+     * fetched from the VSDC, otherwise the built-in fallback.
+     *
+     * @return array<string, string>
+     */
+    public static function reasons(): array
+    {
+        return once(function () {
+            $class = config('services.zra.refund_reason_class')
+                ?: ZraCode::query()
+                    ->where(fn ($q) => $q->where('cd_cls_nm', 'like', '%refund%')->orWhere('cd_cls_nm', 'like', '%credit note%'))
+                    ->value('cd_cls');
+
+            $codes = $class ? ZraCode::inClass((string) $class)->pluck('cd_nm', 'cd')->all() : [];
+
+            return $codes ?: self::REASONS;
+        });
+    }
+
+    /** Whether reasons() comes from ZRA's synced codes rather than the fallback. */
+    public static function reasonsFromZra(): bool
+    {
+        return self::reasons() !== self::REASONS;
     }
 }

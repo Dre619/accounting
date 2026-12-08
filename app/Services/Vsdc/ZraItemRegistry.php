@@ -28,8 +28,10 @@ class ZraItemRegistry
      * The ZRA item for a document line, created on first use.
      *
      * @param  string  $itemType  'goods' or 'service', as on the line
+     * @param  string  $vatCatCd  the line's ZRA VAT category (A, B, C1…D)
+     * @param  float  $price  the line's unit price, registered as the item's default price on creation
      */
-    public function resolve(Company $company, ?int $productId, string $itemType, string $name, string $clsCd): ZraItem
+    public function resolve(Company $company, ?int $productId, string $itemType, string $name, string $clsCd, string $vatCatCd, float $price): ZraItem
     {
         $product = $productId ? Product::withTrashed()->where('company_id', $company->id)->find($productId) : null;
         $name = $product?->name ?: $name;
@@ -37,15 +39,15 @@ class ZraItemRegistry
 
         $existing = $this->find($company, $product?->id, $key);
         if ($existing) {
-            return $this->refresh($existing, $name, $clsCd);
+            return $this->refresh($existing, $name, $clsCd, $vatCatCd);
         }
 
-        return DB::transaction(function () use ($company, $product, $key, $itemType, $name, $clsCd) {
+        return DB::transaction(function () use ($company, $product, $key, $itemType, $name, $clsCd, $vatCatCd, $price) {
             // Serialise numbering for the company; another request may have created the item meanwhile.
             Company::whereKey($company->id)->lockForUpdate()->first();
 
             if ($existing = $this->find($company, $product?->id, $key)) {
-                return $this->refresh($existing, $name, $clsCd);
+                return $this->refresh($existing, $name, $clsCd, $vatCatCd);
             }
 
             $tyCd = $itemType === 'goods' ? '2' : '3';
@@ -60,6 +62,8 @@ class ZraItemRegistry
                 'item_ty_cd'  => $tyCd,
                 'pkg_unit_cd' => self::PKG_UNIT,
                 'qty_unit_cd' => self::QTY_UNIT,
+                'vat_cat_cd'  => $vatCatCd,
+                'dft_prc'     => round($price, 2),
             ]);
         });
     }
@@ -72,15 +76,17 @@ class ZraItemRegistry
     }
 
     /**
-     * Keep the code, but follow a renamed or reclassified product. ZRA has to be
-     * told about the change, so the item counts as unregistered again.
+     * Keep the code, but follow a renamed, reclassified or re-taxed item. ZRA has
+     * to be told about the change, so the item counts as unregistered again.
+     * A typed-in item is found by its name, so only a product can be renamed; a
+     * price change alone is not reported (the price is on every sale line anyway).
      */
-    private function refresh(ZraItem $item, string $name, string $clsCd): ZraItem
+    private function refresh(ZraItem $item, string $name, string $clsCd, string $vatCatCd): ZraItem
     {
-        $name = mb_substr($name, 0, 200);
+        $name = $item->product_id ? mb_substr($name, 0, 200) : $item->item_nm;
 
-        if ($item->item_nm !== $name || $item->item_cls_cd !== $clsCd) {
-            $item->update(['item_nm' => $name, 'item_cls_cd' => $clsCd, 'registered_at' => null]);
+        if ($item->item_nm !== $name || $item->item_cls_cd !== $clsCd || $item->vat_cat_cd !== $vatCatCd) {
+            $item->update(['item_nm' => $name, 'item_cls_cd' => $clsCd, 'vat_cat_cd' => $vatCatCd, 'registered_at' => null]);
         }
 
         return $item;

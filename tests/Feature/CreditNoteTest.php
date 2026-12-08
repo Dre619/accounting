@@ -117,7 +117,13 @@ class CreditNoteTest extends TestCase
         $invoice->update(['zra_submitted_at' => now(), 'zra_rcpt_no' => $rcptNo]);
     }
 
+    /** The sales jobs the agent is handed (item registrations ahead of them are covered in ZraItemRegistrationTest). */
     private function poll(): array
+    {
+        return array_values(array_filter($this->pollAll(), fn (array $job) => $job['endpoint'] === '/trnsSales/saveSales'));
+    }
+
+    private function pollAll(): array
     {
         return $this->withHeader('Authorization', 'Bearer '.$this->token)
             ->postJson('/api/vsdc-bridge/poll', ['agent_version' => '1.0.0', 'hostname' => 'PC', 'vsdc_reachable' => true])

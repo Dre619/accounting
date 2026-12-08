@@ -40,4 +40,11 @@ return [
         'binary' => env('VSDC_BRIDGE_BINARY', storage_path('app/private/vsdc-bridge/cloudone-vsdc-bridge.exe')),
     ],
 
+    // ZRA Smart Invoice code lists (fetched from the VSDC into zra_codes).
+    'zra' => [
+        // Code class (cdCls) holding the credit note / refund reasons. When unset, the class
+        // whose name mentions refunds or credit notes is used; until codes are synced, a built-in list.
+        'refund_reason_class' => env('ZRA_REFUND_REASON_CLASS'),
+    ],
+
 ];

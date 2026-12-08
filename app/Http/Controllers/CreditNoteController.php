@@ -48,7 +48,8 @@ class CreditNoteController extends Controller
                 'tax_amount'  => (float) $item->tax_amount,
                 'tax_rate'    => $item->taxRate?->name,
             ]),
-            'reasons' => collect(CreditNote::REASONS)->map(fn ($label, $code) => ['code' => $code, 'label' => $label])->values(),
+            'reasons' => collect(CreditNote::reasons())->map(fn ($label, $code) => ['code' => (string) $code, 'label' => $label])->values(),
+            'reasonsFromZra' => CreditNote::reasonsFromZra(),
         ]);
     }
 
@@ -58,7 +59,7 @@ class CreditNoteController extends Controller
 
         $data = $request->validate([
             'issue_date'              => ['required', 'date'],
-            'reason_code'             => ['required', Rule::in(array_keys(CreditNote::REASONS))],
+            'reason_code'             => ['required', Rule::in(array_map('strval', array_keys(CreditNote::reasons())))],
             'reason_note'             => ['nullable', 'string', 'max:200'],
             'items'                   => ['required', 'array', 'min:1'],
             'items.*.invoice_item_id' => ['required', 'integer'],

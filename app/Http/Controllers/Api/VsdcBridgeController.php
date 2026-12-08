@@ -102,7 +102,8 @@ class VsdcBridgeController extends Controller
         $data = $request->validate([
             'logged'      => ['nullable', 'boolean'],
             'http_status' => ['nullable', 'integer', 'min:100', 'max:599'],
-            'body'        => ['nullable', 'string', 'max:1000000'],
+            // Room for ZRA's code lists; the agent caps VSDC answers at 6 MiB.
+            'body'        => ['nullable', 'string', 'max:8000000'],
             'error'       => ['nullable', 'string', 'max:2000'],
             'duration_ms' => ['nullable', 'integer', 'min:0'],
         ]);

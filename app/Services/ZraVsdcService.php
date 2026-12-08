@@ -8,6 +8,9 @@ use App\Models\Contact;
 use App\Models\CreditNote;
 use App\Models\Invoice;
 use App\Models\VsdcRequest;
+use App\Models\ZraCode;
+use App\Models\ZraItem;
+use App\Models\ZraItemClass;
 use App\Services\Vsdc\VsdcBridgeQueue;
 use App\Services\Vsdc\ZraItemRegistry;
 use Illuminate\Support\Collection;
@@ -28,6 +31,15 @@ class ZraVsdcService
     public const ENDPOINT_INITIALIZE = '/initializer/selectInitInfo';
     public const ENDPOINT_SALE = '/trnsSales/saveSales';
     public const ENDPOINT_PURCHASE = '/trnsPurchase/savePurchase';
+    public const ENDPOINT_SAVE_ITEM = '/items/saveItem';
+    public const ENDPOINT_CODES = '/code/selectCodes';
+    public const ENDPOINT_ITEM_CLASSES = '/itemClass/selectItemsClass';
+
+    /** lastReqDt for a first fetch of a code list: everything. */
+    private const SINCE_THE_BEGINNING = '20000101000000';
+
+    /** Kinds whose resultCd 001 ("no search result") means "nothing changed since last time", not an error. */
+    private const LOOKUP_KINDS = [VsdcRequest::KIND_CODES, VsdcRequest::KIND_ITEM_CLASSES];
 
     public function __construct(
         private readonly VsdcBridgeQueue $bridge,
@@ -74,7 +86,8 @@ class ZraVsdcService
         $company = $invoice->company;
         $this->assertConfigured($company);
 
-        $payload = $this->buildSalePayload($invoice, $company);
+        [$payload, $items] = $this->buildSalePayload($invoice, $company);
+        $this->registerItems($company, $items);
 
         if ($company->usesVsdcBridge()) {
             $this->bridge->enqueue($company, VsdcRequest::KIND_SALE, self::ENDPOINT_SALE, $payload, $invoice);
@@ -101,7 +114,8 @@ class ZraVsdcService
             throw new RuntimeException("Invoice {$note->invoice?->invoice_number} has not been accepted by ZRA yet. Submit it first, then the credit note.");
         }
 
-        $payload = $this->buildCreditNotePayload($note, $company);
+        [$payload, $items] = $this->buildCreditNotePayload($note, $company);
+        $this->registerItems($company, $items);
 
         if ($company->usesVsdcBridge()) {
             $this->bridge->enqueue($company, VsdcRequest::KIND_CREDIT_NOTE, self::ENDPOINT_SALE, $payload, $note);
@@ -123,7 +137,8 @@ class ZraVsdcService
         $company = $bill->company;
         $this->assertConfigured($company);
 
-        $payload = $this->buildPurchasePayload($bill, $company);
+        [$payload, $items] = $this->buildPurchasePayload($bill, $company);
+        $this->registerItems($company, $items);
 
         if ($company->usesVsdcBridge()) {
             $this->bridge->enqueue($company, VsdcRequest::KIND_PURCHASE, self::ENDPOINT_PURCHASE, $payload, $bill);
@@ -132,6 +147,67 @@ class ZraVsdcService
         }
 
         return $this->applyPurchase($bill, $this->post($company, self::ENDPOINT_PURCHASE, $payload));
+    }
+
+    /**
+     * Register with ZRA (items/saveItem) the items of a document that ZRA does not
+     * know yet, or that changed since, so the sale or purchase after it refers to
+     * item codes ZRA accepts.
+     *
+     * Direct mode registers them now and stops at the first refusal, so the document
+     * is not sent. Bridge mode queues them ahead of the document; the agent relays in
+     * queue order, so they reach the VSDC first.
+     *
+     * @param  Collection<int, ZraItem>  $items
+     * @throws RuntimeException when the VSDC refuses an item (direct mode)
+     */
+    public function registerItems(Company $company, Collection $items): void
+    {
+        foreach ($items->unique('id')->whereNull('registered_at') as $item) {
+            $payload = $this->buildItemPayload($item, $company);
+
+            if (! $company->usesVsdcBridge()) {
+                $this->applyItemRegistration($item, $this->post($company, self::ENDPOINT_SAVE_ITEM, $payload));
+
+                continue;
+            }
+
+            try {
+                $this->bridge->enqueue($company, VsdcRequest::KIND_ITEM, self::ENDPOINT_SAVE_ITEM, $payload, $item);
+            } catch (RuntimeException) {
+                // Already being delivered to the VSDC for an earlier document: nothing to add.
+            }
+        }
+    }
+
+    /**
+     * Fetch ZRA's standard codes and item classifications through the company's VSDC,
+     * asking only for what changed since the company last fetched them.
+     *
+     * @return array{codes: int, item_classes: int}|null  how many entries were stored, or null when queued for the bridge
+     * @throws RuntimeException on HTTP failure or an error from the VSDC (direct mode)
+     */
+    public function syncCodeLists(Company $company): ?array
+    {
+        $this->assertConfigured($company);
+        // When the lists were last fetched decides what is asked for: read it as stored now.
+        $company->refresh();
+
+        $base = ['tpin' => $company->tpin, 'bhfId' => $company->vsdc_bhf_id];
+        $codes = $base + ['lastReqDt' => $company->zra_codes_synced_at?->format('YmdHis') ?? self::SINCE_THE_BEGINNING];
+        $classes = $base + ['lastReqDt' => $company->zra_item_classes_synced_at?->format('YmdHis') ?? self::SINCE_THE_BEGINNING];
+
+        if ($company->usesVsdcBridge()) {
+            $this->bridge->enqueue($company, VsdcRequest::KIND_CODES, self::ENDPOINT_CODES, $codes);
+            $this->bridge->enqueue($company, VsdcRequest::KIND_ITEM_CLASSES, self::ENDPOINT_ITEM_CLASSES, $classes);
+
+            return null;
+        }
+
+        return [
+            'codes'        => $this->applyCodes($company, $this->post($company, self::ENDPOINT_CODES, $codes, lookup: true)),
+            'item_classes' => $this->applyItemClasses($company, $this->post($company, self::ENDPOINT_ITEM_CLASSES, $classes, lookup: true)),
+        ];
     }
 
     /**
@@ -167,7 +243,9 @@ class ZraVsdcService
 
         $resultCd = (string) ($decoded['resultCd'] ?? '');
 
-        if ($resultCd !== '000') {
+        $lookup = in_array($request->kind, self::LOOKUP_KINDS, true);
+
+        if ($resultCd !== '000' && ! ($lookup && $resultCd === '001')) {
             $request->markFailed(
                 "VSDC returned error [{$resultCd}]: ".($decoded['resultMsg'] ?? 'Unknown error'),
                 $httpStatus,
@@ -177,7 +255,7 @@ class ZraVsdcService
             return;
         }
 
-        if ($request->kind !== VsdcRequest::KIND_INITIALIZE && $request->document === null) {
+        if ($request->kind !== VsdcRequest::KIND_INITIALIZE && ! $lookup && $request->document === null) {
             $request->markFailed('The VSDC accepted this request, but its document no longer exists to record the receipt on.', $httpStatus, $decoded);
 
             return;
@@ -189,6 +267,9 @@ class ZraVsdcService
                 VsdcRequest::KIND_SALE,
                 VsdcRequest::KIND_CREDIT_NOTE  => $this->applySale($request->document, $decoded),
                 VsdcRequest::KIND_PURCHASE     => $this->applyPurchase($request->document, $decoded),
+                VsdcRequest::KIND_ITEM         => $this->applyItemRegistration($request->document, $decoded),
+                VsdcRequest::KIND_CODES        => $this->applyCodes($request->company, $decoded),
+                VsdcRequest::KIND_ITEM_CLASSES => $this->applyItemClasses($request->company, $decoded),
             };
 
             $request->markSucceeded($httpStatus, $decoded);
@@ -239,8 +320,115 @@ class ZraVsdcService
         return $data;
     }
 
+    private function applyItemRegistration(ZraItem $item, array $response): array
+    {
+        $item->update(['registered_at' => now()]);
+
+        return $response['data'] ?? [];
+    }
+
+    /**
+     * Store the standard codes from a selectCodes answer: data.clsList[], each code
+     * class with its codes in dtlList[]. Returns how many codes were stored.
+     */
+    private function applyCodes(Company $company, array $response): int
+    {
+        $rows = [];
+        foreach ((array) ($response['data']['clsList'] ?? []) as $class) {
+            foreach ((array) ($class['dtlList'] ?? []) as $code) {
+                if (! isset($class['cdCls'], $code['cd'])) {
+                    continue;
+                }
+                $rows[] = [
+                    'cd_cls'       => (string) $class['cdCls'],
+                    'cd_cls_nm'    => $class['cdClsNm'] ?? null,
+                    'cd'           => (string) $code['cd'],
+                    'cd_nm'        => (string) ($code['cdNm'] ?? $code['cd']),
+                    'cd_desc'      => $code['cdDesc'] ?? null,
+                    'user_dfn_cd1' => $code['userDfnCd1'] ?? null,
+                    'srt_ord'      => isset($code['srtOrd']) ? (int) $code['srtOrd'] : null,
+                    'use_yn'       => ($code['useYn'] ?? 'Y') === 'Y',
+                    'created_at'   => now(),
+                    'updated_at'   => now(),
+                ];
+            }
+        }
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            ZraCode::upsert($chunk, ['cd_cls', 'cd'], ['cd_cls_nm', 'cd_nm', 'cd_desc', 'user_dfn_cd1', 'srt_ord', 'use_yn', 'updated_at']);
+        }
+
+        $company->update(['zra_codes_synced_at' => now()]);
+
+        return count($rows);
+    }
+
+    /**
+     * Store the item classifications from a selectItemsClass answer: data.itemClsList[].
+     * Returns how many were stored.
+     */
+    private function applyItemClasses(Company $company, array $response): int
+    {
+        $rows = [];
+        foreach ((array) ($response['data']['itemClsList'] ?? []) as $class) {
+            if (! isset($class['itemClsCd'])) {
+                continue;
+            }
+            $rows[] = [
+                'item_cls_cd'  => (string) $class['itemClsCd'],
+                'item_cls_nm'  => (string) ($class['itemClsNm'] ?? $class['itemClsCd']),
+                'item_cls_lvl' => isset($class['itemClsLvl']) ? (int) $class['itemClsLvl'] : null,
+                'vat_cat_cd'   => $class['vatCatCd'] ?? $class['taxTyCd'] ?? null,
+                'mjr_tg_yn'    => ($class['mjrTgYn'] ?? 'N') === 'Y',
+                'use_yn'       => ($class['useYn'] ?? 'Y') === 'Y',
+                'created_at'   => now(),
+                'updated_at'   => now(),
+            ];
+        }
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            ZraItemClass::upsert($chunk, ['item_cls_cd'], ['item_cls_nm', 'item_cls_lvl', 'vat_cat_cd', 'mjr_tg_yn', 'use_yn', 'updated_at']);
+        }
+
+        $company->update(['zra_item_classes_synced_at' => now()]);
+
+        return count($rows);
+    }
+
     // ── Payloads ──────────────────────────────────────────────────────────────
 
+    private function buildItemPayload(ZraItem $item, Company $company): array
+    {
+        return [
+            'tpin'          => $company->tpin,
+            'bhfId'         => $company->vsdc_bhf_id,
+            'itemCd'        => $item->item_cd,
+            'itemClsCd'     => $item->item_cls_cd,
+            'itemTyCd'      => $item->item_ty_cd,
+            'itemNm'        => mb_substr($item->item_nm, 0, 200),
+            'itemStdNm'     => null,
+            'orgnNatCd'     => ZraItemRegistry::COUNTRY,
+            'pkgUnitCd'     => $item->pkg_unit_cd,
+            'qtyUnitCd'     => $item->qty_unit_cd,
+            'vatCatCd'      => $item->vat_cat_cd,
+            'iplCatCd'      => null,
+            'tlCatCd'       => null,
+            'exciseTxCatCd' => null,
+            'btchNo'        => null,
+            'bcd'           => null,
+            'dftPrc'        => (float) $item->dft_prc,
+            'addInfo'       => null,
+            'sftyQty'       => null,
+            'isrcAplcbYn'   => 'N',
+            'useYn'         => 'Y',
+            'regrId'        => 'admin',
+            'regrNm'        => $company->name,
+            'modrId'        => 'admin',
+            'modrNm'        => $company->name,
+        ];
+    }
+
+    /** @return array{0: array<string, mixed>, 1: Collection<int, ZraItem>} the payload and the items it refers to */
     private function buildSalePayload(Invoice $invoice, Company $company): array
     {
         return $this->salesPayload($company, $invoice->items->load(['taxRate', 'goodsCode', 'serviceCode']), [
@@ -256,7 +444,11 @@ class ZraVsdcService
         ]);
     }
 
-    /** A credit note is a refund receipt pointing at the invoice's ZRA receipt number. */
+    /**
+     * A credit note is a refund receipt pointing at the invoice's ZRA receipt number.
+     *
+     * @return array{0: array<string, mixed>, 1: Collection<int, ZraItem>}
+     */
     private function buildCreditNotePayload(CreditNote $note, Company $company): array
     {
         return $this->salesPayload($company, $note->items->load(['taxRate', 'goodsCode', 'serviceCode']), [
@@ -273,16 +465,16 @@ class ZraVsdcService
     }
 
     /**
-     * The saveSales body shared by sales receipts and refund receipts.
+     * The saveSales body shared by sales receipts and refund receipts, and the items it refers to.
      *
      * @param  array{orgInvcNo: int, cisInvcNo: string, rcptTyCd: string, salesDt: string, rfdRsnCd: ?string, totAmt: float, remark: ?string, contact: ?Contact, btmMsg: string}  $doc
      */
     private function salesPayload(Company $company, Collection $items, array $doc): array
     {
         $confirmDt = now()->format('YmdHis');
-        [$itemList, $taxBuckets] = $this->lineItems($company, $items, withSalesTaxFields: true);
+        [$itemList, $taxBuckets, $zraItems] = $this->lineItems($company, $items, withSalesTaxFields: true);
 
-        return [
+        return [[
             'tpin'         => $company->tpin,
             'bhfId'        => $company->vsdc_bhf_id,
             'orgInvcNo'    => $doc['orgInvcNo'],
@@ -334,14 +526,15 @@ class ZraVsdcService
                 'prchrAcptcYn' => 'N',
             ],
             'itemList' => $itemList,
-        ];
+        ], $zraItems];
     }
 
+    /** @return array{0: array<string, mixed>, 1: Collection<int, ZraItem>} */
     private function buildPurchasePayload(Bill $bill, Company $company): array
     {
-        [$itemList, $taxBuckets] = $this->lineItems($company, $bill->items->load(['taxRate', 'goodsCode', 'serviceCode']), withSalesTaxFields: false);
+        [$itemList, $taxBuckets, $zraItems] = $this->lineItems($company, $bill->items->load(['taxRate', 'goodsCode', 'serviceCode']), withSalesTaxFields: false);
 
-        return [
+        return [[
             'tpin'         => $company->tpin,
             'bhfId'        => $company->vsdc_bhf_id,
             'orgInvcNo'    => 0,
@@ -366,20 +559,23 @@ class ZraVsdcService
             'modrId'       => 'admin',
             'modrNm'       => $company->name,
             'itemList'     => $itemList,
-        ];
+        ], $zraItems];
     }
 
     /**
-     * The itemList of a document, and its taxable and tax amounts per ZRA tax category.
-     * Each line is reported under its item's permanent ZRA item code.
+     * The itemList of a document, its taxable and tax amounts per ZRA tax category,
+     * and the ZRA items its lines are reported under (each with its permanent item code).
      *
-     * @return array{0: list<array<string, mixed>>, 1: array<string, array{taxbl: float, tax: float}>}
-     * @throws RuntimeException when a line has no ZRA classification code
+     * @return array{0: list<array<string, mixed>>, 1: array<string, array{taxbl: float, tax: float}>, 2: Collection<int, ZraItem>}
+     * @throws RuntimeException when a line has no ZRA classification code, or one ZRA does not list
      */
     private function lineItems(Company $company, Collection $items, bool $withSalesTaxFields): array
     {
         $taxBuckets = array_fill_keys(['A', 'B', 'C1', 'C2', 'C3', 'D'], ['taxbl' => 0.0, 'tax' => 0.0]);
         $itemList = [];
+        $zraItems = collect();
+        // Checked only once ZRA's list has been fetched; until then the VSDC is the judge.
+        $checkClasses = ZraItemClass::query()->exists();
 
         foreach ($items->values() as $seq => $item) {
             $clsCd = $item->itemClsCd();
@@ -389,9 +585,16 @@ class ZraVsdcService
                 );
             }
 
-            $zraItem = $this->items->resolve($company, $item->product_id, (string) $item->item_type, $item->description, $clsCd);
+            if ($checkClasses && ! ZraItemClass::where('item_cls_cd', $clsCd)->where('use_yn', true)->exists()) {
+                throw new RuntimeException(
+                    "Item \"{$item->description}\" has classification code {$clsCd}, which is not on ZRA's list of item classes. Choose another code for it."
+                );
+            }
 
-            $taxCd  = $this->mapTaxType($item->taxRate?->rate);
+            $taxCd   = $this->mapTaxType($item->taxRate?->rate);
+            $zraItem = $this->items->resolve($company, $item->product_id, (string) $item->item_type, $item->description, $clsCd, $taxCd, (float) $item->unit_price);
+            $zraItems->push($zraItem);
+
             $taxbl  = (float) $item->subtotal;
             $taxAmt = (float) $item->tax_amount;
 
@@ -432,7 +635,7 @@ class ZraVsdcService
             ];
         }
 
-        return [$itemList, $taxBuckets];
+        return [$itemList, $taxBuckets, $zraItems];
     }
 
     /**
@@ -482,7 +685,7 @@ class ZraVsdcService
      *
      * @throws RuntimeException
      */
-    private function post(Company $company, string $path, array $payload): array
+    private function post(Company $company, string $path, array $payload, bool $lookup = false): array
     {
         $url = rtrim((string) $company->vsdc_url, '/') . $path;
 
@@ -498,7 +701,10 @@ class ZraVsdcService
 
         $body = $response->json();
 
-        if (($body['resultCd'] ?? '') !== '000') {
+        $resultCd = (string) ($body['resultCd'] ?? '');
+
+        // For a lookup, 001 ("no search result") just means nothing changed since lastReqDt.
+        if ($resultCd !== '000' && ! ($lookup && $resultCd === '001')) {
             throw new RuntimeException(
                 'VSDC returned error [' . ($body['resultCd'] ?? '?') . ']: ' . ($body['resultMsg'] ?? 'Unknown error')
             );

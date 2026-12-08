@@ -18,6 +18,7 @@ const props = defineProps<{
     invoice: { id: number; invoice_number: string; total: string; amount_due: string; zra_rcpt_no: number | null; contact: { name: string } };
     items: Line[];
     reasons: Reason[];
+    reasonsFromZra: boolean;
 }>();
 
 const form = useForm({
@@ -88,6 +89,7 @@ const errors = computed(() => form.errors as Record<string, string>);
                                 <option value="" disabled>Select a reason…</option>
                                 <option v-for="r in reasons" :key="r.code" :value="r.code">{{ r.label }}</option>
                             </select>
+                            <p v-if="!reasonsFromZra" class="text-xs text-muted-foreground">Built-in list. Refresh the ZRA code lists on the ZRA Smart Invoice page to use ZRA's own reasons.</p>
                             <InputError :message="form.errors.reason_code" />
                         </div>
                         <div class="sm:col-span-2 space-y-2">

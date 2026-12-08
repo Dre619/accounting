@@ -5,6 +5,9 @@ namespace App\Http\Controllers;
 use App\Jobs\SubmitZraSaleJob;
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Models\VsdcRequest;
+use App\Models\ZraCode;
+use App\Models\ZraItemClass;
 use App\Services\Vsdc\VsdcBridgeInstaller;
 use App\Services\Vsdc\VsdcBridgeQueue;
 use App\Services\Vsdc\VsdcBridgeStatus;
@@ -46,7 +49,33 @@ class ZraVsdcController extends Controller
             'bridge'       => $company->usesVsdcBridge() ? Arr::except($this->bridgeStatus->for($company), ['token_hint']) : null,
             'canManage'    => $this->canManage($request, $company),
             'newSetupCode' => session('vsdc_bridge_setup_code'),
+            'codeLists'    => [
+                'codes_synced_at'        => $company->zra_codes_synced_at?->toIso8601String(),
+                'item_classes_synced_at' => $company->zra_item_classes_synced_at?->toIso8601String(),
+                'codes'                  => ZraCode::count(),
+                'item_classes'           => ZraItemClass::count(),
+                'waiting'                => $company->vsdcRequests()
+                    ->whereIn('kind', [VsdcRequest::KIND_CODES, VsdcRequest::KIND_ITEM_CLASSES])
+                    ->whereIn('status', [VsdcRequest::STATUS_QUEUED, VsdcRequest::STATUS_DELIVERING])
+                    ->exists(),
+            ],
         ]);
+    }
+
+    /** Fetch ZRA's standard codes and item classifications through the company's VSDC. */
+    public function syncCodes(Request $request): RedirectResponse
+    {
+        $company = $this->managedCompany($request);
+
+        try {
+            $result = $this->vsdc->syncCodeLists($company);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['zra_codes' => $e->getMessage()]);
+        }
+
+        return back()->with('success', $result === null
+            ? 'Code list refresh queued. The VSDC bridge will fetch them from ZRA.'
+            : "ZRA code lists refreshed: {$result['codes']} code(s) and {$result['item_classes']} item class(es) updated.");
     }
 
     /**

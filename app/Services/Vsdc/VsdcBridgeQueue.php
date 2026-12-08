@@ -23,8 +23,9 @@ class VsdcBridgeQueue
     public const MAX_BATCH = 25;
 
     /**
-     * Queue a request, reusing the document's earlier request of the same kind
-     * (e.g. one that failed and is being resubmitted) so each document has one row per kind.
+     * Queue a request. An unfinished earlier request of the same kind for the same document
+     * (e.g. one that failed and is being resubmitted) is replaced, so each document keeps one
+     * row per kind and the new one goes to the back of the queue.
      *
      * @throws RuntimeException when the same call is already on its way to the VSDC
      */
@@ -45,10 +46,11 @@ class VsdcBridgeQueue
             throw new RuntimeException('This request is being delivered to the VSDC right now. Wait for the result before sending it again.');
         }
 
+        // An unfinished earlier attempt is replaced rather than requeued in place: the agent
+        // relays in id order, and a resubmitted document must come after anything queued
+        // for it just now (e.g. registering its items with ZRA).
         if ($existing && $existing->status !== VsdcRequest::STATUS_SUCCEEDED) {
-            $existing->forceFill(['endpoint' => $endpoint])->requeue($payload);
-
-            return $existing;
+            $existing->delete();
         }
 
         $request = new VsdcRequest([

@@ -77,6 +77,11 @@ class VsdcBridgeTest extends TestCase
         ]);
         $invoices->send($invoice);
 
+        // ZRA already knows the item, so submitting queues just the sale. (Item registration: ZraItemRegistrationTest.)
+        app(\App\Services\Vsdc\ZraItemRegistry::class)
+            ->resolve($this->company, null, 'service', 'Work', '81111800', 'D', 1000)
+            ->update(['registered_at' => now()]);
+
         return $invoice->fresh();
     }
 
@@ -260,11 +265,14 @@ class VsdcBridgeTest extends TestCase
         $this->assertSame('VSDC returned error [910]: Invalid item code', $request->error);
         $this->assertNull($invoice->fresh()->zra_submitted_at);
 
-        // Resubmitting reuses the same request with a fresh payload and attempt count
+        // Resubmitting replaces the failed request with a fresh one at the back of the queue,
+        // so anything queued for the invoice just now (its item registrations) goes first.
         $this->post("/invoices/{$invoice->id}/zra-submit")->assertSessionHas('success');
-        $request->refresh();
-        $this->assertSame(VsdcRequest::STATUS_QUEUED, $request->status);
-        $this->assertSame(0, $request->attempts);
+        $this->assertNull(VsdcRequest::find($request->id));
+        $fresh = $invoice->vsdcRequest()->first();
+        $this->assertGreaterThan($request->id, $fresh->id);
+        $this->assertSame(VsdcRequest::STATUS_QUEUED, $fresh->status);
+        $this->assertSame(0, $fresh->attempts);
         $this->assertSame(1, VsdcRequest::count());
     }
 

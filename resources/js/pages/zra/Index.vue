@@ -47,7 +47,15 @@ interface Bridge {
     recent_failures: Failure[];
 }
 
-const props = defineProps<{ company: Company; bridge: Bridge | null; canManage: boolean; newSetupCode: string | null }>();
+interface CodeLists {
+    codes_synced_at: string | null;
+    item_classes_synced_at: string | null;
+    codes: number;
+    item_classes: number;
+    waiting: boolean;
+}
+
+const props = defineProps<{ company: Company; bridge: Bridge | null; canManage: boolean; newSetupCode: string | null; codeLists: CodeLists }>();
 
 const modeLabels: Record<string, string> = { log: 'Log only', sandbox: 'Sandbox', live: 'Live' };
 
@@ -99,6 +107,10 @@ function resendLogged() {
     }
 
     router.post('/zra/bridge/resend-logged', {}, { preserveScroll: true });
+}
+
+function syncCodes() {
+    router.post('/zra/codes/sync', {}, { preserveScroll: true });
 }
 
 function issueSetupCode() {
@@ -310,7 +322,7 @@ function issueSetupCode() {
                             <tbody>
                                 <tr v-for="f in bridge.recent_failures" :key="f.id" class="border-b align-top last:border-0">
                                     <td class="whitespace-nowrap py-1.5 pr-3">
-                                        <span class="capitalize">{{ f.kind }}</span>
+                                        <span class="capitalize">{{ f.kind.replace('_', ' ') }}</span>
                                         <span v-if="f.reference" class="font-mono"> {{ f.reference }}</span>
                                     </td>
                                     <td class="break-all py-1.5 pr-3 text-red-700 dark:text-red-300">{{ f.error }}</td>
@@ -356,6 +368,46 @@ function issueSetupCode() {
                         </Button>
                     </div>
                     <InputError :message="($page.props.errors as Record<string, string>).vsdc" />
+                </CardContent>
+            </Card>
+
+            <!-- ZRA code lists -->
+            <Card>
+                <CardHeader>
+                    <CardTitle>ZRA code lists</CardTitle>
+                    <CardDescription>
+                        ZRA's item classifications and standard codes (such as credit note reasons), fetched from your VSDC.
+                        Once fetched, invoices are checked against them before they are sent.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <div class="grid grid-cols-2 gap-4 text-sm">
+                        <div>
+                            <p class="mb-1 text-xs text-muted-foreground">Item classifications</p>
+                            <p class="font-medium">{{ codeLists.item_classes.toLocaleString() }}</p>
+                            <p class="text-xs text-muted-foreground">Last fetched {{ fmtDate(codeLists.item_classes_synced_at) }}</p>
+                        </div>
+                        <div>
+                            <p class="mb-1 text-xs text-muted-foreground">Standard codes</p>
+                            <p class="font-medium">{{ codeLists.codes.toLocaleString() }}</p>
+                            <p class="text-xs text-muted-foreground">Last fetched {{ fmtDate(codeLists.codes_synced_at) }}</p>
+                        </div>
+                    </div>
+                    <Separator />
+                    <div class="flex items-center justify-between gap-4">
+                        <p class="text-sm text-muted-foreground">
+                            <template v-if="codeLists.waiting">Waiting for the VSDC bridge to fetch the lists from ZRA.</template>
+                            <template v-else-if="!company.vsdc_initialized">Initialize the device first.</template>
+                            <template v-else-if="!codeLists.item_classes_synced_at">Fetch the lists before sending your first invoice.</template>
+                            <template v-else>Refresh now and then: only changes since the last fetch are downloaded.</template>
+                        </p>
+                        <Button v-if="canManage" variant="outline"
+                            :disabled="!company.vsdc_initialized || codeLists.waiting"
+                            @click="syncCodes">
+                            {{ codeLists.item_classes_synced_at ? 'Refresh from ZRA' : 'Fetch from ZRA' }}
+                        </Button>
+                    </div>
+                    <InputError :message="($page.props.errors as Record<string, string>).zra_codes" />
                 </CardContent>
             </Card>
         </div>

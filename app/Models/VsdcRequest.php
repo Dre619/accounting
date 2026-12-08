@@ -25,6 +25,12 @@ class VsdcRequest extends Model
     public const KIND_SALE = 'sale';
     public const KIND_PURCHASE = 'purchase';
     public const KIND_CREDIT_NOTE = 'credit_note';
+    /** Registering an item (items/saveItem); its document is the ZraItem. */
+    public const KIND_ITEM = 'item';
+    /** Fetching ZRA's standard codes; no document. */
+    public const KIND_CODES = 'codes';
+    /** Fetching ZRA's item classifications; no document. */
+    public const KIND_ITEM_CLASSES = 'item_classes';
 
     /** Deliveries allowed before a request stops being retried automatically. */
     public const MAX_ATTEMPTS = 8;

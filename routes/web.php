@@ -193,6 +193,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::post('zra/bridge/setup-code', [ZraVsdcController::class, 'setupCode'])->name('zra.bridge.setup-code');
                 Route::post('zra/bridge/retry', [ZraVsdcController::class, 'retryFailed'])->name('zra.bridge.retry');
                 Route::post('zra/bridge/resend-logged', [ZraVsdcController::class, 'resendLogged'])->name('zra.bridge.resend-logged');
+                Route::post('zra/codes/sync', [ZraVsdcController::class, 'syncCodes'])->name('zra.codes.sync');
             });
 
             // Employees & Payroll (Business only)
