@@ -151,14 +151,14 @@ function emailInvoice() {
         <div class="max-w-4xl mx-auto p-6 space-y-4">
 
             <!-- Actions bar -->
-            <div class="flex items-center justify-between">
+            <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-3">
-                    <h1 class="text-xl font-bold font-mono">{{ invoice.invoice_number }}</h1>
+                    <h1 class="whitespace-nowrap text-xl font-bold font-mono">{{ invoice.invoice_number }}</h1>
                     <Badge :variant="statusVariant[invoice.status] ?? 'outline'" class="capitalize text-sm">
                         {{ invoice.status }}
                     </Badge>
                 </div>
-                <div class="flex gap-2">
+                <div class="flex flex-wrap gap-2">
                     <a :href="`/invoices/${invoice.id}/print`" target="_blank">
                         <Button variant="outline" size="sm">
                             <Printer class="mr-2 h-4 w-4" /> Print
@@ -172,7 +172,7 @@ function emailInvoice() {
                     <Button v-if="invoice.status === 'draft' && bankAccounts.length" @click="paying = true">
                         <Banknote class="mr-2 h-4 w-4" /> Issue and record payment
                     </Button>
-                    <Button v-if="['draft','sent'].includes(invoice.status)" :variant="invoice.status === 'draft' && bankAccounts.length ? 'outline' : 'default'" @click="sendInvoice">
+                    <Button v-if="invoice.status === 'draft'" :variant="invoice.status === 'draft' && bankAccounts.length ? 'outline' : 'default'" @click="sendInvoice">
                         <Send class="mr-2 h-4 w-4" /> Mark as Sent
                     </Button>
                     <Button v-if="invoice.contact.email && ['draft','sent'].includes(invoice.status)"

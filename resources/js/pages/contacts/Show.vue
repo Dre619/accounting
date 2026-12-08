@@ -89,7 +89,7 @@ function fmt(v: string | number) {
                     <h1 class="text-2xl font-bold">{{ contact.name }}</h1>
                     <div class="mt-1 flex gap-2">
                         <Badge variant="secondary" class="capitalize">{{ contact.type }}</Badge>
-                        <Badge v-if="crmEnabled" variant="outline" class="capitalize">{{ contact.lifecycle_stage }}</Badge>
+                        <Badge v-if="crmEnabled && contact.lifecycle_stage !== contact.type" variant="outline" class="capitalize">{{ contact.lifecycle_stage }}</Badge>
                     </div>
                 </div>
                 <Button variant="outline" as-child>

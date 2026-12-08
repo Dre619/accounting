@@ -93,7 +93,7 @@ function isOverdue(inv: Invoice) {
                     <Table>
                         <TableHeader>
                             <TableRow>
-                                <TableHead>Invoice #</TableHead>
+                                <TableHead class="whitespace-nowrap">Invoice #</TableHead>
                                 <TableHead>Contact</TableHead>
                                 <TableHead>Issue Date</TableHead>
                                 <TableHead>Due Date</TableHead>
@@ -106,7 +106,7 @@ function isOverdue(inv: Invoice) {
                             <TableRow v-for="inv in props.invoices.data" :key="inv.id"
                                 class="cursor-pointer hover:bg-muted/50"
                                 @click="router.get(invoiceRoutes.show.url(inv.id))">
-                                <TableCell class="font-mono font-semibold">{{ inv.invoice_number }}</TableCell>
+                                <TableCell class="whitespace-nowrap font-mono font-semibold">{{ inv.invoice_number }}</TableCell>
                                 <TableCell>{{ inv.contact.name }}</TableCell>
                                 <TableCell class="text-muted-foreground text-sm">{{ new Date(inv.issue_date).toLocaleDateString() }}</TableCell>
                                 <TableCell class="text-sm" :class="isOverdue(inv) ? 'text-destructive font-medium' : 'text-muted-foreground'">
@@ -117,8 +117,8 @@ function isOverdue(inv: Invoice) {
                                         {{ isOverdue(inv) ? 'Overdue' : inv.status }}
                                     </Badge>
                                 </TableCell>
-                                <TableCell class="text-right font-medium">{{ fmt(inv.total) }}</TableCell>
-                                <TableCell class="text-right" :class="Number(inv.amount_due) > 0 ? 'text-amber-600 font-medium' : 'text-muted-foreground'">
+                                <TableCell class="whitespace-nowrap text-right font-medium">{{ fmt(inv.total) }}</TableCell>
+                                <TableCell class="whitespace-nowrap text-right" :class="Number(inv.amount_due) > 0 ? 'text-amber-600 font-medium' : 'text-muted-foreground'">
                                     {{ fmt(inv.amount_due) }}
                                 </TableCell>
                             </TableRow>

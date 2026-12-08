@@ -105,24 +105,24 @@ const statusVariant: Record<string, 'default' | 'secondary' | 'destructive' | 'o
                     <table v-else class="w-full text-sm">
                         <thead>
                             <tr class="border-b text-left text-xs text-muted-foreground">
-                                <th class="pb-2 font-medium">Date</th>
-                                <th class="pb-2 font-medium">Supplier</th>
-                                <th class="pb-2 font-medium">Invoice</th>
-                                <th class="pb-2 text-right font-medium">Total</th>
-                                <th class="pb-2 font-medium">Status</th>
+                                <th class="pb-2 pr-4 font-medium">Date</th>
+                                <th class="pb-2 pr-4 font-medium">Supplier</th>
+                                <th class="pb-2 pr-4 font-medium">Invoice</th>
+                                <th class="pb-2 pr-4 text-right font-medium">Total</th>
+                                <th class="pb-2 pr-4 font-medium">Status</th>
                                 <th class="pb-2"></th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr v-for="p in purchases" :key="p.id" class="border-b align-top last:border-0">
-                                <td class="py-2">{{ p.date }}</td>
-                                <td class="py-2">
+                                <td class="whitespace-nowrap py-2 pr-4">{{ p.date }}</td>
+                                <td class="py-2 pr-4">
                                     {{ p.supplier }}
                                     <span class="block font-mono text-xs text-muted-foreground">TPIN {{ p.tpin }}</span>
                                 </td>
-                                <td class="py-2 font-mono">{{ p.invoice_no }} <span class="text-xs text-muted-foreground">({{ p.item_count }} item(s))</span></td>
-                                <td class="py-2 text-right">{{ money(p.total) }}<span class="block text-xs text-muted-foreground">VAT {{ money(p.tax) }}</span></td>
-                                <td class="py-2">
+                                <td class="py-2 pr-4 font-mono">{{ p.invoice_no }} <span class="text-xs text-muted-foreground">({{ p.item_count }} item(s))</span></td>
+                                <td class="whitespace-nowrap py-2 pr-4 text-right">{{ money(p.total) }}<span class="block text-xs text-muted-foreground">VAT {{ money(p.tax) }}</span></td>
+                                <td class="py-2 pr-4">
                                     <Badge :variant="statusVariant[p.status]" class="capitalize">{{ p.sending ? 'sending' : p.status }}</Badge>
                                     <p v-if="p.error" class="mt-1 max-w-56 text-xs text-destructive">{{ p.error }}</p>
                                 </td>
@@ -154,28 +154,28 @@ const statusVariant: Record<string, 'default' | 'secondary' | 'destructive' | 'o
                     <table v-else class="w-full text-sm">
                         <thead>
                             <tr class="border-b text-left text-xs text-muted-foreground">
-                                <th class="pb-2 font-medium">Declaration</th>
-                                <th class="pb-2 font-medium">Item</th>
-                                <th class="pb-2 text-right font-medium">Quantity</th>
-                                <th class="pb-2 text-right font-medium">Invoice</th>
-                                <th class="pb-2 font-medium">Status</th>
+                                <th class="pb-2 pr-4 font-medium">Declaration</th>
+                                <th class="pb-2 pr-4 font-medium">Item</th>
+                                <th class="pb-2 pr-4 text-right font-medium">Quantity</th>
+                                <th class="pb-2 pr-4 text-right font-medium">Invoice</th>
+                                <th class="pb-2 pr-4 font-medium">Status</th>
                                 <th class="w-64 pb-2 font-medium">Product</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr v-for="i in imports" :key="i.id" class="border-b align-top last:border-0">
-                                <td class="py-2 font-mono text-xs">{{ i.declaration }}<span class="block text-muted-foreground">{{ i.date }}</span></td>
-                                <td class="py-2">
+                                <td class="py-2 pr-4 font-mono text-xs">{{ i.declaration }}<span class="block text-muted-foreground">{{ i.date }}</span></td>
+                                <td class="py-2 pr-4">
                                     {{ i.item }}
                                     <span class="block text-xs text-muted-foreground">HS {{ i.hs_code }} · from {{ i.origin }} · {{ i.supplier }}</span>
                                 </td>
-                                <td class="py-2 text-right">{{ i.qty.toLocaleString() }} {{ i.unit }}</td>
-                                <td class="py-2 text-right">{{ money(i.amount, i.currency ?? '') }}</td>
-                                <td class="py-2">
+                                <td class="whitespace-nowrap py-2 pr-4 text-right">{{ i.qty.toLocaleString() }} {{ i.unit }}</td>
+                                <td class="whitespace-nowrap py-2 pr-4 text-right">{{ money(i.amount, i.currency ?? '') }}</td>
+                                <td class="py-2 pr-4">
                                     <Badge :variant="i.open ? 'secondary' : 'outline'">{{ i.sending ? 'Sending' : i.status }}</Badge>
                                     <p v-if="i.error" class="mt-1 max-w-56 text-xs text-destructive">{{ i.error }}</p>
                                 </td>
-                                <td class="py-2">
+                                <td class="py-2 pr-4">
                                     <template v-if="i.open && !i.sending">
                                         <select v-model="chosen[i.id]" :class="selectClass">
                                             <option value="">Choose product…</option>

@@ -350,8 +350,8 @@ function issueSetupCode() {
                             <tbody>
                                 <tr v-for="f in bridge.recent_failures" :key="f.id" class="border-b align-top last:border-0">
                                     <td class="whitespace-nowrap py-1.5 pr-3">
-                                        <span class="capitalize">{{ f.kind.replace('_', ' ') }}</span>
-                                        <span v-if="f.reference" class="font-mono"> {{ f.reference }}</span>
+                                        <span class="capitalize">{{ f.kind.replaceAll('_', ' ') }}</span>
+                                        <span v-if="f.reference" class="ml-1 font-mono">{{ f.reference }}</span>
                                     </td>
                                     <td class="break-all py-1.5 pr-3 text-red-700 dark:text-red-300">{{ f.error }}</td>
                                     <td class="py-1.5 text-right">{{ f.attempts }}</td>
