@@ -38,8 +38,8 @@
       "_wayfinder-BgKQ1avG.js"
     ]
   },
-  "_AppearanceTabs-CddtAntV.js": {
-    "file": "assets/AppearanceTabs-CddtAntV.js",
+  "_AppearanceTabs-CGfyQB_D.js": {
+    "file": "assets/AppearanceTabs-CGfyQB_D.js",
     "name": "AppearanceTabs",
     "imports": [
       "_index.esm-D2hpCwNn.js",
@@ -654,7 +654,7 @@
     ]
   },
   "resources/js/app.ts": {
-    "file": "assets/app-MyASCZ-s.js",
+    "file": "assets/app-C-YmW8Ol.js",
     "name": "app",
     "src": "resources/js/app.ts",
     "isEntry": true,
@@ -743,7 +743,7 @@
       "resources/js/pages/tax/TurnoverTax.vue"
     ],
     "css": [
-      "assets/app-HJPTwh2l.css"
+      "assets/app-DmxqeGai.css"
     ]
   },
   "resources/js/pages/Dashboard.vue": {
@@ -980,7 +980,7 @@
     ]
   },
   "resources/js/pages/admin/settings/Appearance.vue": {
-    "file": "assets/Appearance-DeWgBZlC.js",
+    "file": "assets/Appearance-e6kFhw1V.js",
     "name": "Appearance",
     "src": "resources/js/pages/admin/settings/Appearance.vue",
     "isDynamicEntry": true,
@@ -989,7 +989,7 @@
       "_useFlashToast-C9dfeh9F.js",
       "_button-D9Y7NIE9.js",
       "_AdminLayout-ZTNHYKer.js",
-      "_AppearanceTabs-CddtAntV.js",
+      "_AppearanceTabs-CGfyQB_D.js",
       "_useCurrentUrl-BxLspQpb.js",
       "_AdminSettingsLayout-CK6XHVAM.js",
       "_routes-SB_jhlM7.js"
@@ -2294,7 +2294,7 @@
     ]
   },
   "resources/js/pages/settings/Appearance.vue": {
-    "file": "assets/Appearance-B7ENkG6v.js",
+    "file": "assets/Appearance-rXF9p8nc.js",
     "name": "Appearance",
     "src": "resources/js/pages/settings/Appearance.vue",
     "isDynamicEntry": true,
@@ -2303,7 +2303,7 @@
       "_useFlashToast-C9dfeh9F.js",
       "_button-D9Y7NIE9.js",
       "_AppLayout-DLjMjU4B.js",
-      "_AppearanceTabs-CddtAntV.js",
+      "_AppearanceTabs-CGfyQB_D.js",
       "_Layout-CwTDplJh.js",
       "_useCurrentUrl-BxLspQpb.js",
       "_routes-SB_jhlM7.js"
@@ -2356,7 +2356,7 @@
     ]
   },
   "resources/js/pages/settings/Security.vue": {
-    "file": "assets/Security-Cq-RhnKS.js",
+    "file": "assets/Security-CgsN4fNW.js",
     "name": "Security",
     "src": "resources/js/pages/settings/Security.vue",
     "isDynamicEntry": true,
