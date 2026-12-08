@@ -31,7 +31,20 @@ interface Company {
     vsdc_initialized: boolean;
     vsdc_sdc_id: string | null;
     vsdc_mrc_no: string | null;
+    vsdc_mode: 'direct' | 'bridge';
+    bank_name: string | null;
+    bank_account_name: string | null;
+    bank_account_number: string | null;
+    bank_branch: string | null;
+    bank_branch_code: string | null;
+    bank_swift_code: string | null;
+    mobile_money_provider: string | null;
+    mobile_money_number: string | null;
+    mobile_money_name: string | null;
+    payment_instructions: string | null;
 }
+
+const mobileMoneyProviders = ['MTN MoMo', 'Airtel Money', 'Zamtel Kwacha'];
 
 const props = defineProps<{ company: Company }>();
 
@@ -50,6 +63,16 @@ const form = useForm({
     vsdc_url:           props.company.vsdc_url ?? '',
     vsdc_bhf_id:        props.company.vsdc_bhf_id ?? '',
     vsdc_dvc_srl_no:    props.company.vsdc_dvc_srl_no ?? '',
+    bank_name:             props.company.bank_name ?? '',
+    bank_account_name:     props.company.bank_account_name ?? '',
+    bank_account_number:   props.company.bank_account_number ?? '',
+    bank_branch:           props.company.bank_branch ?? '',
+    bank_branch_code:      props.company.bank_branch_code ?? '',
+    bank_swift_code:       props.company.bank_swift_code ?? '',
+    mobile_money_provider: props.company.mobile_money_provider ?? '',
+    mobile_money_number:   props.company.mobile_money_number ?? '',
+    mobile_money_name:     props.company.mobile_money_name ?? '',
+    payment_instructions:  props.company.payment_instructions ?? '',
 });
 
 const logoPreview = ref<string | null>(
@@ -182,6 +205,82 @@ function submit() {
 
                     <Separator />
 
+                    <!-- Payment Details -->
+                    <div class="space-y-4">
+                        <div>
+                            <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Payment Details</p>
+                            <p class="text-xs text-muted-foreground mt-1">Printed in a "How to Pay" section on every invoice. Leave blank what you don't use.</p>
+                        </div>
+
+                        <p class="text-sm font-medium">Bank Transfer</p>
+                        <div class="grid sm:grid-cols-2 gap-4">
+                            <div class="grid gap-2">
+                                <Label for="bank_name">Bank</Label>
+                                <Input id="bank_name" v-model="form.bank_name" placeholder="e.g. Zanaco" />
+                                <InputError :message="form.errors.bank_name" />
+                            </div>
+                            <div class="grid gap-2">
+                                <Label for="bank_account_name">Account Name</Label>
+                                <Input id="bank_account_name" v-model="form.bank_account_name" placeholder="e.g. Acme Ltd" />
+                                <InputError :message="form.errors.bank_account_name" />
+                            </div>
+                            <div class="grid gap-2">
+                                <Label for="bank_account_number">Account Number</Label>
+                                <Input id="bank_account_number" v-model="form.bank_account_number" placeholder="e.g. 0123456789012" />
+                                <InputError :message="form.errors.bank_account_number" />
+                            </div>
+                            <div class="grid gap-2">
+                                <Label for="bank_branch">Branch</Label>
+                                <Input id="bank_branch" v-model="form.bank_branch" placeholder="e.g. Cairo Road" />
+                                <InputError :message="form.errors.bank_branch" />
+                            </div>
+                            <div class="grid gap-2">
+                                <Label for="bank_branch_code">Branch / Sort Code</Label>
+                                <Input id="bank_branch_code" v-model="form.bank_branch_code" placeholder="e.g. 010001" />
+                                <InputError :message="form.errors.bank_branch_code" />
+                            </div>
+                            <div class="grid gap-2">
+                                <Label for="bank_swift_code">SWIFT / BIC</Label>
+                                <Input id="bank_swift_code" v-model="form.bank_swift_code" placeholder="e.g. ZNCOZMLU" maxlength="11" class="uppercase" />
+                                <InputError :message="form.errors.bank_swift_code" />
+                            </div>
+                        </div>
+
+                        <p class="text-sm font-medium pt-2">Mobile Money</p>
+                        <div class="grid sm:grid-cols-3 gap-4">
+                            <div class="grid gap-2">
+                                <Label for="mobile_money_provider">Provider</Label>
+                                <Input id="mobile_money_provider" v-model="form.mobile_money_provider"
+                                    list="mobile-money-providers" placeholder="e.g. MTN MoMo" />
+                                <datalist id="mobile-money-providers">
+                                    <option v-for="p in mobileMoneyProviders" :key="p" :value="p" />
+                                </datalist>
+                                <InputError :message="form.errors.mobile_money_provider" />
+                            </div>
+                            <div class="grid gap-2">
+                                <Label for="mobile_money_number">Number</Label>
+                                <Input id="mobile_money_number" v-model="form.mobile_money_number" placeholder="e.g. 0960 000 000" />
+                                <InputError :message="form.errors.mobile_money_number" />
+                            </div>
+                            <div class="grid gap-2">
+                                <Label for="mobile_money_name">Registered Name</Label>
+                                <Input id="mobile_money_name" v-model="form.mobile_money_name" placeholder="e.g. Acme Ltd" />
+                                <InputError :message="form.errors.mobile_money_name" />
+                            </div>
+                        </div>
+
+                        <div class="grid gap-2">
+                            <Label for="payment_instructions">Additional Instructions</Label>
+                            <textarea id="payment_instructions" v-model="form.payment_instructions" rows="3" maxlength="1000"
+                                placeholder="e.g. Payment due within 30 days. Email proof of payment to accounts@example.com"
+                                class="flex w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring" />
+                            <p class="text-xs text-muted-foreground">Line breaks are kept. Invoices also ask customers to quote the invoice number as their reference.</p>
+                            <InputError :message="form.errors.payment_instructions" />
+                        </div>
+                    </div>
+
+                    <Separator />
+
                     <!-- Logo -->
                     <div class="space-y-4">
                         <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Logo</p>
@@ -208,12 +307,16 @@ function submit() {
                             <p class="text-xs text-muted-foreground mt-1">Configure the local Virtual Sales Data Controller for ZRA e-invoicing.</p>
                         </div>
 
-                        <div class="grid gap-2">
+                        <div v-if="company.vsdc_mode !== 'bridge'" class="grid gap-2">
                             <Label for="vsdc_url">VSDC URL</Label>
                             <Input id="vsdc_url" v-model="form.vsdc_url" placeholder="http://localhost:8080" />
                             <p class="text-xs text-muted-foreground">Base URL of the locally-running VSDC service.</p>
                             <InputError :message="form.errors.vsdc_url" />
                         </div>
+                        <p v-else class="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                            Your VSDC is connected through the CloudOne VSDC Bridge installed on your computer.
+                            Its address is set on the bridge; contact support to change it.
+                        </p>
 
                         <div class="grid sm:grid-cols-2 gap-4">
                             <div class="grid gap-2">
@@ -239,7 +342,9 @@ function submit() {
                                 @click="router.post('/settings/vsdc/initialize')">
                                 {{ company.vsdc_initialized ? 'Re-initialise VSDC' : 'Initialise VSDC Device' }}
                             </Button>
-                            <p class="text-xs text-muted-foreground mt-1">Save your URL and Branch ID first, then initialise.</p>
+                            <p class="text-xs text-muted-foreground mt-1">
+                                {{ company.vsdc_mode === 'bridge' ? 'Save your Branch ID first, then initialise. The bridge sends the request to your VSDC.' : 'Save your URL and Branch ID first, then initialise.' }}
+                            </p>
                         </div>
                     </div>
 

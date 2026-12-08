@@ -208,6 +208,11 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureAdmin::class])
         Route::get('companies/{company}/vsdc', [AdminCompaniesController::class, 'vsdc'])->name('companies.vsdc');
         Route::put('companies/{company}/vsdc', [AdminCompaniesController::class, 'updateVsdc'])->name('companies.vsdc.update');
         Route::post('companies/{company}/vsdc/initialize', [AdminCompaniesController::class, 'initializeVsdc'])->name('companies.vsdc.initialize');
+        Route::post('companies/{company}/vsdc/bridge-token', [AdminCompaniesController::class, 'issueBridgeToken'])->name('companies.vsdc.bridge-token');
+        Route::post('companies/{company}/vsdc/retry', [AdminCompaniesController::class, 'retryBridgeFailures'])->name('companies.vsdc.retry');
+        Route::post('companies/{company}/vsdc/resend-logged', [AdminCompaniesController::class, 'resendBridgeLogged'])->name('companies.vsdc.resend-logged');
+        Route::post('companies/{company}/vsdc/setup-code', [AdminCompaniesController::class, 'issueBridgeSetupCode'])->name('companies.vsdc.setup-code');
+        Route::get('companies/{company}/vsdc/installer', [AdminCompaniesController::class, 'downloadBridgeInstaller'])->name('companies.vsdc.installer');
 
         // Admin settings — profile, security & appearance (same backend, admin layout)
         Route::get('settings/profile',    [AdminSettingsController::class, 'profile'])->name('settings.profile');

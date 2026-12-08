@@ -5,85 +5,194 @@ namespace App\Services;
 use App\Models\Bill;
 use App\Models\Company;
 use App\Models\Invoice;
+use App\Models\VsdcRequest;
+use App\Services\Vsdc\VsdcBridgeQueue;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
+/**
+ * Talks to a company's ZRA VSDC, in one of two ways:
+ *  - direct: the server POSTs to the VSDC itself (VSDC reachable from the server);
+ *  - bridge: the request is queued and the company's bridge agent, running next to the
+ *    VSDC on the client's network, relays it and reports the raw answer back to
+ *    handleBridgeResult().
+ * Either way the VSDC's answer is applied by the same apply*() methods.
+ */
 class ZraVsdcService
 {
+    public const ENDPOINT_INITIALIZE = '/initializer/selectInitInfo';
+    public const ENDPOINT_SALE = '/trnsSales/saveSales';
+    public const ENDPOINT_PURCHASE = '/trnsPurchase/savePurchase';
+
+    public function __construct(private readonly VsdcBridgeQueue $bridge) {}
+
     /**
-     * Initialize the VSDC device for a company.
-     * Calls POST /initializer/selectInitInfo and stores the returned SDC ID + MRC number.
+     * Initialize the VSDC device for a company and store the returned SDC ID + MRC number.
      *
-     * @return array The raw `data` block from the VSDC response
-     * @throws RuntimeException on HTTP failure or non-000 result code
+     * @return array|null The raw `data` block from the VSDC, or null when queued for the bridge
+     * @throws RuntimeException on HTTP failure, non-000 result code or incomplete setup
      */
-    public function initialize(Company $company): array
+    public function initialize(Company $company): ?array
     {
-        $this->assertConfigured($company);
+        if (! $company->tpin || ! $company->vsdc_bhf_id || ! $company->hasVsdcRoute()) {
+            throw new RuntimeException($company->usesVsdcBridge()
+                ? 'Add the company TPIN and branch ID, and issue a bridge agent token, before initializing the device.'
+                : 'Add the company TPIN, VSDC URL and branch ID before initializing the device.');
+        }
 
-        $response = $this->post($company, '/initializer/selectInitInfo', [
-            'tpin'       => $company->tpin,
-            'bhfId'      => $company->vsdc_bhf_id,
-            'dvcSrlNo'   => $company->vsdc_dvc_srl_no ?? '',
-        ]);
+        $payload = [
+            'tpin'     => $company->tpin,
+            'bhfId'    => $company->vsdc_bhf_id,
+            'dvcSrlNo' => $company->vsdc_dvc_srl_no ?? '',
+        ];
 
-        $data = $response['data'] ?? [];
+        if ($company->usesVsdcBridge()) {
+            $this->bridge->enqueue($company, VsdcRequest::KIND_INITIALIZE, self::ENDPOINT_INITIALIZE, $payload);
 
-        $company->update([
-            'vsdc_initialized' => true,
-            'vsdc_sdc_id'      => $data['sdcId']  ?? null,
-            'vsdc_mrc_no'      => $data['mrcNo']  ?? null,
-        ]);
+            return null;
+        }
 
-        return $data;
+        return $this->applyInitialization($company, $this->post($company, self::ENDPOINT_INITIALIZE, $payload));
     }
 
     /**
-     * Submit a sales invoice to ZRA via the VSDC.
-     * Calls POST /trnsSales/saveSales and stores the receipt data on the invoice.
+     * Submit a sales invoice to ZRA via the VSDC and store the receipt data on the invoice.
      *
-     * @return array The raw `data` block from the VSDC response
-     * @throws RuntimeException on HTTP failure or non-000 result code
+     * @return array|null The raw `data` block from the VSDC, or null when queued for the bridge
+     * @throws RuntimeException on HTTP failure, non-000 result code or invalid invoice data
      */
-    public function submitSale(Invoice $invoice): array
+    public function submitSale(Invoice $invoice): ?array
     {
         $company = $invoice->company;
         $this->assertConfigured($company);
 
         $payload = $this->buildSalePayload($invoice, $company);
 
-        $response = $this->post($company, '/trnsSales/saveSales', $payload);
+        if ($company->usesVsdcBridge()) {
+            $this->bridge->enqueue($company, VsdcRequest::KIND_SALE, self::ENDPOINT_SALE, $payload, $invoice);
 
-        $data = $response['data'] ?? [];
+            return null;
+        }
 
-        $invoice->update([
-            'zra_submitted_at' => now(),
-            'zra_rcpt_no'      => $data['rcptNo']     ?? null,
-            'zra_internal_data'=> $data['intrlData']  ?? null,
-            'zra_rcpt_sign'    => $data['rcptSign']   ?? null,
-            'zra_sdc_id'       => $data['sdcId']      ?? null,
-            'zra_mrc_no'       => $data['mrcNo']      ?? null,
-        ]);
-
-        return $data;
+        return $this->applySale($invoice, $this->post($company, self::ENDPOINT_SALE, $payload));
     }
 
     /**
-     * Submit a purchase (bill) to ZRA via the VSDC.
-     * Calls POST /trnsPurchase/savePurchase and stores the confirmation number on the bill.
+     * Submit a purchase (bill) to ZRA via the VSDC and store the confirmation number on the bill.
      *
-     * @return array The raw `data` block from the VSDC response
-     * @throws RuntimeException on HTTP failure or non-000 result code
+     * @return array|null The raw `data` block from the VSDC, or null when queued for the bridge
+     * @throws RuntimeException on HTTP failure, non-000 result code or invalid bill data
      */
-    public function submitPurchase(Bill $bill): array
+    public function submitPurchase(Bill $bill): ?array
     {
         $company = $bill->company;
         $this->assertConfigured($company);
 
         $payload = $this->buildPurchasePayload($bill, $company);
 
-        $response = $this->post($company, '/trnsPurchase/savePurchase', $payload);
+        if ($company->usesVsdcBridge()) {
+            $this->bridge->enqueue($company, VsdcRequest::KIND_PURCHASE, self::ENDPOINT_PURCHASE, $payload, $bill);
 
+            return null;
+        }
+
+        return $this->applyPurchase($bill, $this->post($company, self::ENDPOINT_PURCHASE, $payload));
+    }
+
+    /**
+     * Record what the bridge agent got back from the VSDC for a request.
+     *
+     * Transport problems (VSDC unreachable, timeouts, 5xx, 408/429) are retried with backoff;
+     * a definite answer from the VSDC is final: resultCd 000 is applied to the document,
+     * anything else fails the request so a person can fix the cause and resubmit.
+     *
+     * @param  string|null  $transportError  set when the agent got no HTTP answer at all
+     */
+    public function handleBridgeResult(VsdcRequest $request, ?int $httpStatus, ?string $body, ?string $transportError): void
+    {
+        if ($transportError !== null || $httpStatus === null) {
+            $request->scheduleRetry('VSDC not reachable from the bridge: '.($transportError ?: 'no response'));
+
+            return;
+        }
+
+        if ($httpStatus >= 500 || in_array($httpStatus, [408, 429], true)) {
+            $request->scheduleRetry("VSDC answered HTTP {$httpStatus}: ".mb_substr((string) $body, 0, 500), $httpStatus);
+
+            return;
+        }
+
+        $decoded = json_decode((string) $body, true);
+
+        if ($httpStatus >= 300 || ! is_array($decoded)) {
+            $request->markFailed("VSDC answered HTTP {$httpStatus}: ".mb_substr((string) $body, 0, 500), $httpStatus);
+
+            return;
+        }
+
+        $resultCd = (string) ($decoded['resultCd'] ?? '');
+
+        if ($resultCd !== '000') {
+            $request->markFailed(
+                "VSDC returned error [{$resultCd}]: ".($decoded['resultMsg'] ?? 'Unknown error'),
+                $httpStatus,
+                $decoded,
+            );
+
+            return;
+        }
+
+        if ($request->kind !== VsdcRequest::KIND_INITIALIZE && $request->document === null) {
+            $request->markFailed('The VSDC accepted this request, but its document no longer exists to record the receipt on.', $httpStatus, $decoded);
+
+            return;
+        }
+
+        DB::transaction(function () use ($request, $httpStatus, $decoded) {
+            match ($request->kind) {
+                VsdcRequest::KIND_INITIALIZE => $this->applyInitialization($request->company, $decoded),
+                VsdcRequest::KIND_SALE       => $this->applySale($request->document, $decoded),
+                VsdcRequest::KIND_PURCHASE   => $this->applyPurchase($request->document, $decoded),
+            };
+
+            $request->markSucceeded($httpStatus, $decoded);
+        });
+    }
+
+    // ── Applying VSDC answers (shared by direct and bridge modes) ────────────
+
+    private function applyInitialization(Company $company, array $response): array
+    {
+        $data = $response['data'] ?? [];
+
+        $company->update([
+            'vsdc_initialized' => true,
+            'vsdc_sdc_id'      => $data['sdcId'] ?? null,
+            'vsdc_mrc_no'      => $data['mrcNo'] ?? null,
+        ]);
+
+        return $data;
+    }
+
+    private function applySale(Invoice $invoice, array $response): array
+    {
+        $data = $response['data'] ?? [];
+
+        $invoice->update([
+            'zra_submitted_at'  => now(),
+            'zra_rcpt_no'       => $data['rcptNo']    ?? null,
+            'zra_internal_data' => $data['intrlData'] ?? null,
+            'zra_rcpt_sign'     => $data['rcptSign']  ?? null,
+            'zra_sdc_id'        => $data['sdcId']     ?? null,
+            'zra_mrc_no'        => $data['mrcNo']     ?? null,
+        ]);
+
+        return $data;
+    }
+
+    private function applyPurchase(Bill $bill, array $response): array
+    {
         $data = $response['data'] ?? [];
 
         $bill->update([
@@ -373,7 +482,7 @@ class ZraVsdcService
 
         if (($body['resultCd'] ?? '') !== '000') {
             throw new RuntimeException(
-                "VSDC returned error [{$body['resultCd']}]: " . ($body['resultMsg'] ?? 'Unknown error')
+                'VSDC returned error [' . ($body['resultCd'] ?? '?') . ']: ' . ($body['resultMsg'] ?? 'Unknown error')
             );
         }
 
@@ -383,7 +492,7 @@ class ZraVsdcService
     private function assertConfigured(Company $company): void
     {
         if (! $company->isVsdcReady()) {
-            throw new RuntimeException('VSDC is not fully configured for this company. Please complete VSDC setup in Company Settings.');
+            throw new RuntimeException('VSDC is not fully configured for this company. Please complete VSDC setup and initialize the device first.');
         }
     }
 }

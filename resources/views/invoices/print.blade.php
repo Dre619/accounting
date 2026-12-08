@@ -65,6 +65,19 @@
         .zra-block td.key { color: #6b7280; }
         .zra-sig { margin-top: 6px; word-break: break-all; color: #374151; }
 
+        /* Payment details */
+        .pay-block { margin-top: 22px; border: 1px solid #e5e7eb; }
+        .pay-head { background: #0f2044; color: #fff; padding: 7px 14px; font-size: 10px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
+        .pay-head .ref { float: right; font-weight: normal; text-transform: none; letter-spacing: 0; }
+        .pay-body { padding: 10px 14px 12px; }
+        .pay-body td.col { width: 50%; padding-right: 16px; }
+        .pay-sub { font-size: 9px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: #f97316; margin-bottom: 5px; }
+        .pay-body table.kv { border-collapse: collapse; }
+        .pay-body table.kv td { padding: 2px 10px 2px 0; font-size: 11px; vertical-align: top; }
+        .pay-body table.kv td.key { color: #6b7280; white-space: nowrap; }
+        .pay-body table.kv td.val { color: #1a1a1a; font-weight: bold; }
+        .pay-note { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e5e7eb; font-size: 10.5px; color: #555; line-height: 1.5; }
+
         /* Notes */
         .notes { margin-top: 22px; padding-top: 18px; border-top: 1px solid #e5e7eb; font-size: 11px; color: #555; }
         .notes strong { color: #1a1a1a; display: block; margin-bottom: 4px; }
@@ -196,11 +209,68 @@
     </div>
     @endif
 
+    <!-- Payment details -->
+    @if ($company->hasPaymentDetails() && ! in_array($invoice->status, ['paid', 'void'], true))
+    @php
+        $bankRows = array_filter([
+            'Bank'           => $company->bank_name,
+            'Account Name'   => $company->bank_account_name,
+            'Account No.'    => $company->bank_account_number,
+            'Branch'         => $company->bank_branch,
+            'Branch Code'    => $company->bank_branch_code,
+            'SWIFT / BIC'    => $company->bank_swift_code,
+        ], 'filled');
+        $momoRows = array_filter([
+            'Provider'       => $company->mobile_money_provider,
+            'Number'         => $company->mobile_money_number,
+            'Name'           => $company->mobile_money_name,
+        ], 'filled');
+    @endphp
+    <div class="pay-block">
+        <div class="pay-head">
+            How to Pay
+            <span class="ref">Reference: <strong>{{ $invoice->invoice_number }}</strong></span>
+        </div>
+        <div class="pay-body">
+            @if ($bankRows || $momoRows)
+            <table class="layout">
+                <tr>
+                    @if ($bankRows)
+                    <td class="col">
+                        <div class="pay-sub">Bank Transfer</div>
+                        <table class="kv">
+                            @foreach ($bankRows as $label => $value)
+                            <tr><td class="key">{{ $label }}</td><td class="val">{{ $value }}</td></tr>
+                            @endforeach
+                        </table>
+                    </td>
+                    @endif
+                    @if ($momoRows)
+                    <td class="col">
+                        <div class="pay-sub">Mobile Money</div>
+                        <table class="kv">
+                            @foreach ($momoRows as $label => $value)
+                            <tr><td class="key">{{ $label }}</td><td class="val">{{ $value }}</td></tr>
+                            @endforeach
+                        </table>
+                    </td>
+                    @endif
+                </tr>
+            </table>
+            @endif
+            <div class="pay-note" @if (! $bankRows && ! $momoRows) style="margin-top:0;padding-top:0;border-top:0;" @endif>
+                Please quote <strong>{{ $invoice->invoice_number }}</strong> as the payment reference.
+                @if ($company->payment_instructions)<br>{!! nl2br(e($company->payment_instructions)) !!}@endif
+            </div>
+        </div>
+    </div>
+    @endif
+
     <!-- Notes -->
     @if ($invoice->notes || $invoice->footer)
     <div class="notes">
-        @if ($invoice->notes)<strong>Notes</strong>{{ $invoice->notes }}<br>@endif
-        @if ($invoice->footer)<br>{{ $invoice->footer }}@endif
+        @if ($invoice->notes)<strong>Notes</strong>{!! nl2br(e($invoice->notes)) !!}<br>@endif
+        @if ($invoice->footer)<br>{!! nl2br(e($invoice->footer)) !!}@endif
     </div>
     @endif
 

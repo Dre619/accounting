@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Str;
 
 class Company extends Model
 {
@@ -38,13 +39,66 @@ class Company extends Model
         'vsdc_mrc_no',
         'vsdc_status',
         'vsdc_last_seen_at',
+        'vsdc_mode',
+        'vsdc_bridge_seen_at',
+        'vsdc_bridge_version',
+        'vsdc_bridge_host',
+        'vsdc_bridge_mode',
+        'bank_name',
+        'bank_account_name',
+        'bank_account_number',
+        'bank_branch',
+        'bank_branch_code',
+        'bank_swift_code',
+        'mobile_money_provider',
+        'mobile_money_number',
+        'mobile_money_name',
+        'payment_instructions',
+    ];
+
+    /** Field names that make up the invoice "Payment Details" section. */
+    public const PAYMENT_DETAIL_FIELDS = [
+        'bank_name', 'bank_account_name', 'bank_account_number',
+        'bank_branch', 'bank_branch_code', 'bank_swift_code',
+        'mobile_money_provider', 'mobile_money_number', 'mobile_money_name',
+        'payment_instructions',
+    ];
+
+    public function hasBankDetails(): bool
+    {
+        return filled($this->bank_name) || filled($this->bank_account_number);
+    }
+
+    public function hasMobileMoneyDetails(): bool
+    {
+        return filled($this->mobile_money_number);
+    }
+
+    public function hasPaymentDetails(): bool
+    {
+        return $this->hasBankDetails()
+            || $this->hasMobileMoneyDetails()
+            || filled($this->payment_instructions);
+    }
+
+    protected $hidden = [
+        'vsdc_bridge_token_hash',
+        'vsdc_bridge_setup_code_hash',
     ];
 
     protected $casts = [
         'trial_ends_at'    => 'datetime',
         'vsdc_initialized' => 'boolean',
         'vsdc_last_seen_at'=> 'datetime',
+        'vsdc_bridge_seen_at' => 'datetime',
+        'vsdc_bridge_setup_expires_at' => 'datetime',
     ];
+
+    /** How long a bridge setup code (and the installer carrying it) stays valid. */
+    public const VSDC_SETUP_CODE_DAYS = 7;
+
+    /** Setup code letters: no 0/O or 1/I, so a code read out over the phone can't be mistyped. */
+    private const VSDC_SETUP_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
     public function owner(): BelongsTo
     {
@@ -214,10 +268,114 @@ class Company extends Model
     public function isVsdcReady(): bool
     {
         return (bool) $this->vsdc_initialized
-            && (bool) $this->vsdc_url
+            && $this->hasVsdcRoute()
             && (bool) $this->vsdc_bhf_id
             && (bool) $this->vsdc_sdc_id
             && (bool) $this->vsdc_mrc_no;
+    }
+
+    /** True when VSDC calls are relayed by a bridge agent on the client's network. */
+    public function usesVsdcBridge(): bool
+    {
+        return $this->vsdc_mode === 'bridge';
+    }
+
+    /**
+     * True when the server has a way to reach the VSDC: its URL in direct mode,
+     * an issued agent token in bridge mode (the agent knows the VSDC's address).
+     */
+    public function hasVsdcRoute(): bool
+    {
+        return $this->usesVsdcBridge()
+            ? (bool) $this->vsdc_bridge_token_hash
+            : (bool) $this->vsdc_url;
+    }
+
+    /** True when the bridge agent has polled recently enough to be considered running. */
+    public function vsdcBridgeOnline(): bool
+    {
+        return $this->vsdc_bridge_seen_at !== null
+            && $this->vsdc_bridge_seen_at->gt(now()->subMinutes(2));
+    }
+
+    /**
+     * Issue a new bridge agent token, replacing any earlier one. Only its hash is kept,
+     * so the returned plain token must be shown to the admin now or never.
+     */
+    public function issueVsdcBridgeToken(): string
+    {
+        $token = 'cvb_'.Str::random(48);
+
+        $this->forceFill([
+            'vsdc_bridge_token_hash' => hash('sha256', $token),
+            'vsdc_bridge_token_hint' => substr($token, -4),
+        ])->save();
+
+        return $token;
+    }
+
+    /**
+     * Issue a one-time setup code, e.g. "K7QF-29XM", replacing any unused one. The bridge setup
+     * wizard exchanges it for a bridge token, so nobody has to copy a token by hand.
+     */
+    public function issueVsdcBridgeSetupCode(): string
+    {
+        $code = '';
+        for ($i = 0; $i < 8; $i++) {
+            $code .= self::VSDC_SETUP_CODE_ALPHABET[random_int(0, strlen(self::VSDC_SETUP_CODE_ALPHABET) - 1)];
+        }
+
+        $this->forceFill([
+            'vsdc_bridge_setup_code_hash'  => hash('sha256', $code),
+            'vsdc_bridge_setup_expires_at' => now()->addDays(self::VSDC_SETUP_CODE_DAYS),
+        ])->save();
+
+        return substr($code, 0, 4).'-'.substr($code, 4);
+    }
+
+    /** Find the company an unexpired setup code belongs to. Dashes, spaces and case are ignored. */
+    public static function findByVsdcBridgeSetupCode(string $code): ?self
+    {
+        $code = strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', $code));
+
+        if (strlen($code) !== 8) {
+            return null;
+        }
+
+        return static::where('vsdc_bridge_setup_code_hash', hash('sha256', $code))
+            ->where('vsdc_bridge_setup_expires_at', '>', now())
+            ->first();
+    }
+
+    /**
+     * Exchange the setup code for a new bridge token. The code can't be used again,
+     * and any agent paired earlier stops working.
+     */
+    public function pairVsdcBridge(?string $hostname): string
+    {
+        $token = $this->issueVsdcBridgeToken();
+
+        $this->forceFill([
+            'vsdc_bridge_setup_code_hash'  => null,
+            'vsdc_bridge_setup_expires_at' => null,
+            'vsdc_bridge_host'             => $hostname ?: $this->vsdc_bridge_host,
+        ])->save();
+
+        return $token;
+    }
+
+    public static function findByVsdcBridgeToken(string $token): ?self
+    {
+        if ($token === '') {
+            return null;
+        }
+
+        return static::where('vsdc_bridge_token_hash', hash('sha256', $token))->first();
+    }
+
+    public function vsdcRequests(): HasMany
+    {
+        return $this->hasMany(VsdcRequest::class);
     }
 
     /**

@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
 import { FileCheck2, FileText, Mail, Pencil, Printer, Send, XCircle } from 'lucide-vue-next';
+import { computed } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import type { ZraQueue } from '@/components/ZraQueueNotice.vue';
+import ZraQueueNotice from '@/components/ZraQueueNotice.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import * as invoices from '@/routes/invoices';
 
@@ -32,9 +35,37 @@ interface Invoice {
     zra_internal_data: string | null;
     zra_invoice_path: string | null;
 }
-interface Company { name: string; address: string | null; city: string | null; tpin: string | null; vat_number: string | null; email: string | null; phone: string | null }
+interface Company {
+    name: string; address: string | null; city: string | null; tpin: string | null;
+    vat_number: string | null; email: string | null; phone: string | null;
+    bank_name: string | null; bank_account_name: string | null; bank_account_number: string | null;
+    bank_branch: string | null; bank_branch_code: string | null; bank_swift_code: string | null;
+    mobile_money_provider: string | null; mobile_money_number: string | null; mobile_money_name: string | null;
+    payment_instructions: string | null;
+}
 
-const props = defineProps<{ invoice: Invoice; company: Company }>();
+const props = defineProps<{ invoice: Invoice; company: Company; zraQueue: ZraQueue | null }>();
+
+const bankRows = computed(() => ([
+    ['Bank', props.company.bank_name],
+    ['Account Name', props.company.bank_account_name],
+    ['Account No.', props.company.bank_account_number],
+    ['Branch', props.company.bank_branch],
+    ['Branch Code', props.company.bank_branch_code],
+    ['SWIFT / BIC', props.company.bank_swift_code],
+] as const).filter(([, v]) => v));
+
+const momoRows = computed(() => ([
+    ['Provider', props.company.mobile_money_provider],
+    ['Number', props.company.mobile_money_number],
+    ['Name', props.company.mobile_money_name],
+] as const).filter(([, v]) => v));
+
+const showPaymentDetails = computed(() =>
+    !['paid', 'void'].includes(props.invoice.status)
+    && (bankRows.value.length > 0 || momoRows.value.length > 0 || !!props.company.payment_instructions));
+
+const zraBusy = computed(() => props.zraQueue?.status === 'queued' || props.zraQueue?.status === 'delivering');
 
 const statusVariant: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
     paid: 'default', sent: 'secondary', partial: 'secondary',
@@ -111,7 +142,7 @@ function emailInvoice() {
                             <FileText class="mr-2 h-4 w-4" /> ZRA Invoice
                         </Button>
                     </a>
-                    <Button v-if="['sent','partial','paid'].includes(invoice.status) && !invoice.zra_submitted_at"
+                    <Button v-if="['sent','partial','paid'].includes(invoice.status) && !invoice.zra_submitted_at && !zraBusy"
                         variant="outline" @click="submitToZra">
                         <FileCheck2 class="mr-2 h-4 w-4" /> Submit to ZRA
                     </Button>
@@ -121,6 +152,8 @@ function emailInvoice() {
                     </Button>
                 </div>
             </div>
+
+            <ZraQueueNotice v-if="!invoice.zra_submitted_at" :queue="zraQueue" />
 
             <!-- Invoice document -->
             <Card>
@@ -233,10 +266,41 @@ function emailInvoice() {
                         </p>
                     </div>
 
+                    <!-- Payment details -->
+                    <div v-if="showPaymentDetails" class="border rounded-md overflow-hidden text-sm">
+                        <div class="flex items-center justify-between bg-muted px-4 py-2">
+                            <p class="font-semibold text-xs uppercase tracking-wider text-muted-foreground">How to Pay</p>
+                            <p class="text-xs text-muted-foreground">Reference: <span class="font-mono font-medium text-foreground">{{ invoice.invoice_number }}</span></p>
+                        </div>
+                        <div class="p-4 space-y-3">
+                            <div v-if="bankRows.length || momoRows.length" class="grid sm:grid-cols-2 gap-4">
+                                <div v-if="bankRows.length">
+                                    <p class="text-xs font-semibold uppercase tracking-wider text-orange-500 mb-1">Bank Transfer</p>
+                                    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5">
+                                        <template v-for="[label, value] in bankRows" :key="label">
+                                            <dt class="text-muted-foreground">{{ label }}</dt>
+                                            <dd class="font-medium">{{ value }}</dd>
+                                        </template>
+                                    </dl>
+                                </div>
+                                <div v-if="momoRows.length">
+                                    <p class="text-xs font-semibold uppercase tracking-wider text-orange-500 mb-1">Mobile Money</p>
+                                    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5">
+                                        <template v-for="[label, value] in momoRows" :key="label">
+                                            <dt class="text-muted-foreground">{{ label }}</dt>
+                                            <dd class="font-medium">{{ value }}</dd>
+                                        </template>
+                                    </dl>
+                                </div>
+                            </div>
+                            <p v-if="company.payment_instructions" class="text-muted-foreground whitespace-pre-line">{{ company.payment_instructions }}</p>
+                        </div>
+                    </div>
+
                     <!-- Notes / Footer -->
                     <div v-if="invoice.notes || invoice.footer" class="space-y-2 text-sm text-muted-foreground border-t pt-4">
-                        <p v-if="invoice.notes"><span class="font-medium text-foreground">Notes:</span> {{ invoice.notes }}</p>
-                        <p v-if="invoice.footer">{{ invoice.footer }}</p>
+                        <p v-if="invoice.notes" class="whitespace-pre-line"><span class="font-medium text-foreground">Notes:</span> {{ invoice.notes }}</p>
+                        <p v-if="invoice.footer" class="whitespace-pre-line">{{ invoice.footer }}</p>
                     </div>
                 </CardContent>
             </Card>

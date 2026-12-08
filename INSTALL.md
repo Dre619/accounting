@@ -509,6 +509,18 @@ Admin → **Settings** → **Plans** — review and adjust the three default pla
 | Growth | 399 | 3 | + Bills, Recurring, Advanced Reports |
 | Business | 799 | 10 | + Journals, Payroll, ZRA VSDC |
 
+### ZRA Smart Invoice: VSDC bridge
+
+When a client's VSDC runs on their own PC or network, the server can't reach it. In that case, set the company's connection to **Bridge** in *Admin → Companies → VSDC* and install the **CloudOne VSDC Bridge** agent on the client's VSDC PC. The agent only makes outgoing HTTPS connections, so nothing needs opening on the client's router.
+
+Build the agent once on the server, so the admin page can offer it for download. This needs Go:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File bridge\build.ps1 -Version 1.0.0
+```
+
+The binaries go to `storage/app/private/vsdc-bridge/` and aren't committed. `APP_URL` must be the public HTTPS address, because it is built into each company's installer. The agent's setup page offers a **Log only** mode that tests the whole connection without sending anything to ZRA. Step-by-step setup and troubleshooting are in [bridge/README.md](bridge/README.md).
+
 ---
 
 ## 6. Upgrading

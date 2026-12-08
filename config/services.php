@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    // CloudOne VSDC Bridge agent, built by bridge/build.ps1 and served as a per-company installer.
+    'vsdc_bridge' => [
+        'binary' => env('VSDC_BRIDGE_BINARY', storage_path('app/private/vsdc-bridge/cloudone-vsdc-bridge.exe')),
+    ],
+
 ];

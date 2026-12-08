@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CloudOne VSDC Bridge setup</title>
+<style>
+  :root { --fg:#1f2937; --muted:#6b7280; --line:#e5e7eb; --brand:#2563eb; --ok:#15803d; --bad:#b91c1c; --warn:#b45309; --bg:#f9fafb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 "Segoe UI", system-ui, sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width:760px; margin:32px auto; padding:0 16px 48px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:20px; }
+  h1 { font-size:22px; margin:0; }
+  h2 { font-size:17px; margin:0 0 4px; display:flex; align-items:center; gap:10px; }
+  .num { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--brand); color:#fff; font-size:14px; }
+  .num.done { background:var(--ok); }
+  section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+  section.disabled { opacity:.5; pointer-events:none; }
+  p.hint { color:var(--muted); margin:2px 0 14px; font-size:14px; }
+  label.field { display:block; font-weight:600; font-size:14px; margin:14px 0 4px; }
+  input[type=text] { width:100%; padding:9px 11px; border:1px solid #cbd5e1; border-radius:8px; font:inherit; }
+  input.code { font-family:Consolas, monospace; letter-spacing:2px; text-transform:uppercase; max-width:220px; }
+  .row { display:flex; gap:8px; align-items:center; }
+  .row input { flex:1; }
+  button { font:inherit; border-radius:8px; padding:9px 16px; border:1px solid #cbd5e1; background:#fff; cursor:pointer; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+  button.big { padding:12px 22px; font-size:16px; }
+  button:disabled { opacity:.6; cursor:wait; }
+  button.link { border:none; background:none; color:var(--brand); padding:0; text-decoration:underline; }
+  .modes { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+  .mode { border:2px solid var(--line); border-radius:10px; padding:12px; cursor:pointer; }
+  .mode input { margin-right:6px; }
+  .mode.on { border-color:var(--brand); background:#eff6ff; }
+  .mode b { font-size:15px; }
+  .mode small { display:block; color:var(--muted); margin-top:4px; }
+  .badge { font-size:12px; font-weight:600; border-radius:999px; padding:3px 10px; background:#e5e7eb; }
+  .badge.ok { background:#dcfce7; color:var(--ok); }
+  .badge.bad { background:#fee2e2; color:var(--bad); }
+  .msg { margin-top:10px; font-size:14px; }
+  .msg.ok { color:var(--ok); } .msg.bad { color:var(--bad); } .msg.warn { color:var(--warn); }
+  .box { border-radius:8px; padding:12px 14px; margin-top:12px; font-size:14px; }
+  .box.ok { background:#f0fdf4; border:1px solid #bbf7d0; }
+  .box.warn { background:#fffbeb; border:1px solid #fde68a; }
+  .box.bad { background:#fef2f2; border:1px solid #fecaca; }
+  .checks div { display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); }
+  .checks div:last-child { border:none; }
+  .found button { margin:6px 6px 0 0; font-family:Consolas, monospace; font-size:13px; }
+  footer { display:flex; justify-content:space-between; align-items:center; margin-top:8px; }
+  .muted { color:var(--muted); font-size:13px; }
+  @media (max-width:640px) { .modes { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>CloudOne VSDC Bridge</h1>
+      <div class="muted">Connects CloudOne Accounting to the ZRA Smart Invoice VSDC on this computer. <span id="version"></span></div>
+    </div>
+    <span id="status" class="badge">Loading…</span>
+  </header>
+
+  <div id="pending" class="box warn" hidden></div>
+
+  <!-- Step 1 -->
+  <section id="step1">
+    <h2><span class="num" id="n1">1</span> Connect to CloudOne</h2>
+    <div id="connected" hidden>
+      <p class="hint" style="margin-bottom:6px">✔ Connected to <b id="companyName"></b> <span class="muted" id="serverShown"></span></p>
+      <button class="link" id="reconnect">Connect with a different setup code</button>
+    </div>
+    <div id="pairForm">
+      <p class="hint" id="pairHint">Enter the setup code your CloudOne administrator gave you.</p>
+      <div id="serverRow">
+        <label class="field" for="server">CloudOne address</label>
+        <input type="text" id="server" placeholder="https://books.example.com">
+      </div>
+      <label class="field" for="code">Setup code</label>
+      <div class="row">
+        <input type="text" id="code" class="code" placeholder="XXXX-XXXX" maxlength="12">
+        <button class="primary" id="pairBtn">Connect</button>
+      </div>
+      <div id="pairMsg" class="msg"></div>
+    </div>
+  </section>
+
+  <!-- Step 2 -->
+  <section id="step2" class="disabled">
+    <h2><span class="num" id="n2">2</span> Choose how invoices are handled</h2>
+    <p class="hint">Start with <b>Log only</b> to check everything works. Switch to Sandbox or Live here any time.</p>
+    <div class="modes">
+      <label class="mode" data-mode="log"><input type="radio" name="mode" value="log"><b>Log only</b>
+        <small>Invoices travel all the way to this computer, then are written to a log. Nothing is sent to ZRA.</small></label>
+      <label class="mode" data-mode="sandbox"><input type="radio" name="mode" value="sandbox"><b>Sandbox</b>
+        <small>Invoices are sent to the ZRA <i>test</i> VSDC. Receipts are not real.</small></label>
+      <label class="mode" data-mode="live"><input type="radio" name="mode" value="live"><b>Live</b>
+        <small>Invoices are sent to the live VSDC. Receipts are real and count for tax.</small></label>
+    </div>
+
+    <div id="vsdcFields">
+      <label class="field" for="sandboxUrl">Sandbox VSDC address <span id="sandboxReq" class="muted"></span></label>
+      <div class="row">
+        <input type="text" id="sandboxUrl" placeholder="http://localhost:8080/...">
+        <button data-find="sandboxUrl">Find</button>
+        <button data-test="sandboxUrl">Test</button>
+      </div>
+      <div class="msg" id="sandboxUrlMsg"></div>
+      <div class="found" id="sandboxUrlFound"></div>
+
+      <label class="field" for="liveUrl">Live VSDC address <span id="liveReq" class="muted"></span></label>
+      <div class="row">
+        <input type="text" id="liveUrl" placeholder="http://localhost:8080/...">
+        <button data-find="liveUrl">Find</button>
+        <button data-test="liveUrl">Test</button>
+      </div>
+      <div class="msg" id="liveUrlMsg"></div>
+      <div class="found" id="liveUrlFound"></div>
+      <p class="muted">This is the address of the VSDC program on this computer or network. If you're not sure, ask whoever installed the VSDC.</p>
+    </div>
+  </section>
+
+  <!-- Step 3 -->
+  <section id="step3" class="disabled">
+    <h2><span class="num" id="n3">3</span> <span id="step3Title">Install</span></h2>
+    <p class="hint" id="step3Hint">Installs the bridge so it runs in the background and starts by itself with Windows.</p>
+    <button class="primary big" id="saveBtn">Install the bridge</button>
+    <div id="saveMsg" class="msg"></div>
+
+    <div id="checkBox" class="box" hidden>
+      <div class="checks">
+        <div><span id="cServerIcon">…</span><span><b>CloudOne:</b> <span id="cServer"></span></span></div>
+        <div><span id="cVsdcIcon">…</span><span><b>VSDC:</b> <span id="cVsdc"></span></span></div>
+        <div><span id="cSvcIcon">…</span><span><b>Bridge service:</b> <span id="cSvc"></span></span></div>
+      </div>
+      <button id="checkBtn" style="margin-top:10px">Check again</button>
+    </div>
+  </section>
+
+  <footer>
+    <button class="link" id="uninstallBtn" hidden>Remove the bridge from this computer</button>
+    <span></span>
+    <button id="closeBtn">Close setup</button>
+  </footer>
+  <p class="muted" id="logInfo"></p>
+</main>
+
+<script>
+const key = new URLSearchParams(location.search).get('key') || '';
+const $ = (id) => document.getElementById(id);
+let state = null;
+let showPairForm = false;
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: path === '/api/state' ? 'GET' : 'POST',
+    headers: { 'X-Setup-Key': key, 'Content-Type': 'application/json' },
+    body: path === '/api/state' ? undefined : JSON.stringify(body || {}),
+  });
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+  return data;
+}
+
+function msg(id, text, kind) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.className = 'msg' + (kind ? ' ' + kind : '');
+}
+
+async function busy(button, fn) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Please wait…';
+  try { return await fn(); } finally { button.disabled = false; button.textContent = label; }
+}
+
+function selectedMode() {
+  const r = document.querySelector('input[name=mode]:checked');
+  return r ? r.value : 'log';
+}
+
+function render() {
+  const s = state;
+  $('version').textContent = 'Version ' + s.version;
+
+  const status = $('status');
+  if (!s.installed) { status.textContent = 'Not installed'; status.className = 'badge'; }
+  else if (s.service_state === 'running') { status.textContent = 'Running · ' + ({log:'Log only', sandbox:'Sandbox', live:'Live'})[s.mode]; status.className = 'badge ok'; }
+  else { status.textContent = 'Service ' + (s.service_state || 'stopped'); status.className = 'badge bad'; }
+
+  const pending = $('pending');
+  pending.hidden = !s.pending_results;
+  pending.textContent = s.pending_results ? s.pending_results + ' result(s) from the VSDC are waiting to be delivered to CloudOne. They will be sent automatically once the internet connection works.' : '';
+
+  // Step 1
+  $('connected').hidden = !s.connected || showPairForm;
+  $('pairForm').hidden = s.connected && !showPairForm;
+  $('companyName').textContent = s.company || 'your company';
+  $('serverShown').textContent = s.server_url ? '(' + s.server_url + ')' : '';
+  $('n1').className = 'num' + (s.connected ? ' done' : '');
+  if (!$('server').value) $('server').value = s.server_url || (s.installer && s.installer.server_url) || '';
+  if (!$('code').value && s.installer && !s.connected) $('code').value = s.installer.code;
+  if (s.installer && !s.connected) {
+    $('pairHint').innerHTML = 'This installer was made for <b></b>. Click <b>Connect</b>.';
+    $('pairHint').querySelector('b').textContent = s.installer.company;
+    $('serverRow').hidden = true;
+  }
+
+  // Step 2 & 3
+  $('step2').classList.toggle('disabled', !s.connected);
+  $('step3').classList.toggle('disabled', !s.connected);
+  const radio = document.querySelector('input[name=mode][value="' + (s.mode || 'log') + '"]');
+  if (radio && !document.querySelector('input[name=mode]:checked')) radio.checked = true;
+  if (!$('sandboxUrl').value) $('sandboxUrl').value = s.sandbox_vsdc_url || '';
+  if (!$('liveUrl').value) $('liveUrl').value = s.live_vsdc_url || '';
+  updateModeCards();
+
+  $('step3Title').textContent = s.installed ? 'Save' : 'Install';
+  $('step3Hint').textContent = s.installed
+    ? 'Saves your changes and restarts the bridge.'
+    : 'Installs the bridge so it runs in the background and starts by itself with Windows.';
+  $('saveBtn').textContent = s.installed ? 'Save changes' : 'Install the bridge';
+  $('uninstallBtn').hidden = !s.installed;
+  $('logInfo').textContent = 'Logs are kept in ' + s.log_dir + (s.mode === 'log' ? ' (log-only requests in vsdc-requests-*.log).' : '.');
+}
+
+function updateModeCards() {
+  const mode = selectedMode();
+  document.querySelectorAll('.mode').forEach((el) => el.classList.toggle('on', el.dataset.mode === mode));
+  $('sandboxReq').textContent = mode === 'sandbox' ? '(needed)' : '(optional)';
+  $('liveReq').textContent = mode === 'live' ? '(needed)' : '(optional)';
+}
+
+async function refresh() {
+  state = await api('/api/state');
+  render();
+}
+
+async function runChecks() {
+  $('checkBox').hidden = false;
+  ['cServer', 'cVsdc', 'cSvc'].forEach((id) => { $(id).textContent = 'checking…'; $(id + 'Icon').textContent = '…'; });
+  const r = await api('/api/check');
+  const show = (id, ok, text) => {
+    $(id).textContent = text;
+    $(id + 'Icon').textContent = ok === true ? '✔' : ok === false ? '✖' : '–';
+    $(id + 'Icon').style.color = ok === true ? 'var(--ok)' : ok === false ? 'var(--bad)' : 'var(--muted)';
+  };
+  show('cServer', r.server_ok, r.server_detail);
+  show('cVsdc', r.vsdc_ok, r.vsdc_detail);
+  show('cSvc', r.service_ok, r.service_detail);
+  const allOk = r.server_ok && r.service_ok && r.vsdc_ok !== false;
+  $('checkBox').className = 'box ' + (allOk ? 'ok' : 'warn');
+}
+
+$('pairBtn').onclick = () => busy($('pairBtn'), async () => {
+  msg('pairMsg', '');
+  try {
+    state = await api('/api/pair', { server_url: $('server').value, code: $('code').value });
+    showPairForm = false;
+    render();
+  } catch (e) { msg('pairMsg', e.message, 'bad'); $('serverRow').hidden = false; }
+});
+
+$('reconnect').onclick = () => { showPairForm = true; $('code').value = ''; $('serverRow').hidden = false; render(); };
+
+document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', updateModeCards));
+
+document.querySelectorAll('[data-find]').forEach((btn) => btn.onclick = () => busy(btn, async () => {
+  const field = btn.dataset.find;
+  msg(field + 'Msg', '');
+  const box = $(field + 'Found');
+  box.innerHTML = '';
+  const r = await api('/api/detect');
+  if (!r.found.length) {
+    msg(field + 'Msg', 'No VSDC found on the usual ports of this computer. Check the VSDC program is running, or type its address.', 'warn');
+    return;
+  }
+  msg(field + 'Msg', 'Found something on this computer. Click to use it, then add the VSDC\'s path if it has one (e.g. /sandboxvsdc).', 'ok');
+  r.found.forEach((addr) => {
+    const b = document.createElement('button');
+    b.textContent = addr;
+    b.onclick = () => { $(field).value = addr; $(field).focus(); };
+    box.appendChild(b);
+  });
+}));
+
+document.querySelectorAll('[data-test]').forEach((btn) => btn.onclick = () => busy(btn, async () => {
+  const field = btn.dataset.test;
+  try {
+    const r = await api('/api/test-vsdc', { url: $(field).value });
+    msg(field + 'Msg', r.detail, r.ok ? 'ok' : 'bad');
+  } catch (e) { msg(field + 'Msg', e.message, 'bad'); }
+}));
+
+$('saveBtn').onclick = () => {
+  const mode = selectedMode();
+  if (mode === 'live' && state.mode !== 'live' &&
+      !confirm('Live mode sends invoices to ZRA as real fiscal receipts. Continue?')) return;
+  busy($('saveBtn'), async () => {
+    msg('saveMsg', '');
+    try {
+      const r = await api('/api/save', { mode, sandbox_vsdc_url: $('sandboxUrl').value, live_vsdc_url: $('liveUrl').value });
+      state = r.state;
+      render();
+      msg('saveMsg', r.message, 'ok');
+      $('n2').className = 'num done';
+      $('n3').className = 'num done';
+      setTimeout(runChecks, 1500);
+    } catch (e) { msg('saveMsg', e.message, 'bad'); }
+  });
+};
+
+$('checkBtn').onclick = () => busy($('checkBtn'), runChecks);
+
+$('uninstallBtn').onclick = async () => {
+  if (!confirm('Remove the bridge from this computer? Invoices will no longer reach the VSDC until it is installed again.')) return;
+  try { state = await api('/api/uninstall'); render(); $('checkBox').hidden = true; msg('saveMsg', 'The bridge has been removed.', 'ok'); }
+  catch (e) { msg('saveMsg', e.message, 'bad'); }
+};
+
+$('closeBtn').onclick = async () => {
+  try { await api('/api/close'); } catch (e) { /* already closed */ }
+  document.body.innerHTML = '<main><section><h2>Setup closed</h2><p class="hint">You can close this browser tab. To change settings later, open <b>CloudOne VSDC Bridge</b> from the Start menu or the desktop.</p></section></main>';
+};
+
+refresh().then(() => { if (state.installed) runChecks(); }).catch((e) => {
+  document.body.innerHTML = '<main><section><h2>Setup page expired</h2><p class="hint"></p></section></main>';
+  document.querySelector('.hint').textContent = e.message;
+});
+</script>
+</body>
+</html>

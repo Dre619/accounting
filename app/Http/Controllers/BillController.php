@@ -8,10 +8,12 @@ use App\Models\GoodsCode;
 use App\Models\ServiceCode;
 use App\Services\BillService;
 use App\Services\DocumentPdfService;
+use App\Services\ZraVsdcService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
 
 class BillController extends Controller
 {
@@ -74,8 +76,9 @@ class BillController extends Controller
         ]);
 
         return Inertia::render('bills/Show', [
-            'bill'    => $bill,
-            'company' => $request->user()->currentCompany->only('name', 'address', 'city', 'tpin'),
+            'bill'     => $bill,
+            'company'  => $request->user()->currentCompany->only('name', 'address', 'city', 'tpin'),
+            'zraQueue' => $bill->vsdcRequest?->toStatusArray(),
         ]);
     }
 
@@ -136,9 +139,21 @@ class BillController extends Controller
         abort_unless(in_array($bill->status, ['approved', 'partial', 'paid']), 422, 'Only approved bills can be submitted to ZRA.');
         abort_if((bool) $bill->zra_submitted_at, 422, 'This bill has already been submitted to ZRA.');
 
-        SubmitZraPurchaseJob::dispatch($bill);
+        if (! $request->user()->currentCompany->usesVsdcBridge()) {
+            SubmitZraPurchaseJob::dispatch($bill);
 
-        return back()->with('success', 'Bill queued for ZRA submission.');
+            return back()->with('success', 'Bill queued for ZRA submission.');
+        }
+
+        abort_if((bool) $bill->vsdcRequest?->isActive(), 422, 'This bill is already waiting for the VSDC bridge.');
+
+        try {
+            app(ZraVsdcService::class)->submitPurchase($bill->load(['company', 'contact', 'items.taxRate', 'items.goodsCode', 'items.serviceCode']));
+        } catch (RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        return back()->with('success', 'Bill queued. The VSDC bridge will submit it to ZRA.');
     }
 
     public function destroy(Request $request, Bill $bill): RedirectResponse

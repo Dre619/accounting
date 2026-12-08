@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Invoice extends Model
@@ -117,5 +118,11 @@ class Invoice extends Model
         $this->total       = $this->subtotal + $this->tax_amount - $this->discount_amount;
         $this->amount_due  = $this->total - $this->amount_paid - $this->withholding_tax_amount;
         $this->save();
+    }
+
+    /** The latest bridge request reporting this invoice to ZRA (bridge mode only). */
+    public function vsdcRequest(): MorphOne
+    {
+        return $this->morphOne(VsdcRequest::class, 'document')->latestOfMany();
     }
 }

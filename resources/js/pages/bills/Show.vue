@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
 import { CheckCircle2, Pencil, Printer, Send, XCircle } from 'lucide-vue-next';
+import { computed } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import type { ZraQueue } from '@/components/ZraQueueNotice.vue';
+import ZraQueueNotice from '@/components/ZraQueueNotice.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import * as bills from '@/routes/bills';
 
 interface Item { id: number; description: string; quantity: string; unit_price: string; discount_percent: string; subtotal: string; tax_amount: string; total: string; tax_rate: { name: string }|null; account: { code: string; name: string }|null }
 interface Bill { id: number; bill_number: string|null; status: string; issue_date: string; due_date: string; reference: string|null; notes: string|null; subtotal: string; tax_amount: string; discount_amount: string; total: string; amount_paid: string; amount_due: string; zra_submitted_at: string|null; zra_confirmation_no: string|null; contact: { name: string; tpin: string|null }; items: Item[] }
 
-const props = defineProps<{ bill: Bill; company: { name: string } }>();
+const props = defineProps<{ bill: Bill; company: { name: string }; zraQueue: ZraQueue | null }>();
+
+const zraBusy = computed(() => props.zraQueue?.status === 'queued' || props.zraQueue?.status === 'delivering');
 
 const statusVariant: Record<string, 'default'|'secondary'|'destructive'|'outline'> = {
     paid: 'default', approved: 'secondary', partial: 'secondary',
@@ -45,7 +50,7 @@ function submitToZra()   { if (confirm('Submit this bill to ZRA as a purchase co
                     <Button v-if="bill.status === 'draft'" @click="approveBill">
                         <CheckCircle2 class="mr-2 h-4 w-4" /> Approve
                     </Button>
-                    <Button v-if="['approved','partial','paid'].includes(bill.status) && !bill.zra_submitted_at"
+                    <Button v-if="['approved','partial','paid'].includes(bill.status) && !bill.zra_submitted_at && !zraBusy"
                         variant="outline" @click="submitToZra">
                         <Send class="mr-2 h-4 w-4" /> Submit to ZRA
                     </Button>
@@ -54,6 +59,8 @@ function submitToZra()   { if (confirm('Submit this bill to ZRA as a purchase co
                     </Button>
                 </div>
             </div>
+
+            <ZraQueueNotice v-if="!bill.zra_submitted_at" :queue="zraQueue" />
 
             <Card>
                 <CardContent class="p-8 space-y-8">

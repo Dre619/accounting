@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Mail\InvoiceEmail;
+use App\Models\Company;
 use App\Models\GoodsCode;
 use App\Models\Invoice;
 use App\Models\ServiceCode;
@@ -82,8 +83,12 @@ class InvoiceController extends Controller
         ]);
 
         return Inertia::render('invoices/Show', [
-            'invoice' => $invoice,
-            'company' => $request->user()->currentCompany->only('name', 'address', 'city', 'tpin', 'vat_number', 'email', 'phone'),
+            'invoice'  => $invoice,
+            'company'  => $request->user()->currentCompany->only(
+                'name', 'address', 'city', 'tpin', 'vat_number', 'email', 'phone',
+                ...Company::PAYMENT_DETAIL_FIELDS,
+            ),
+            'zraQueue' => $invoice->vsdcRequest?->toStatusArray(),
         ]);
     }
 
