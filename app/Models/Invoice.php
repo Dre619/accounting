@@ -30,6 +30,7 @@ class Invoice extends Model
         'discount_amount',
         'total',
         'amount_paid',
+        'amount_credited',
         'amount_due',
         'receivable_account_id',
         'created_by',
@@ -53,6 +54,7 @@ class Invoice extends Model
         'discount_amount'        => 'decimal:2',
         'total'                  => 'decimal:2',
         'amount_paid'            => 'decimal:2',
+        'amount_credited'        => 'decimal:2',
         'amount_due'             => 'decimal:2',
         'sent_at'                => 'datetime',
         'voided_at'              => 'datetime',
@@ -116,8 +118,13 @@ class Invoice extends Model
         $this->subtotal    = $this->items->sum('subtotal');
         $this->tax_amount  = $this->items->sum('tax_amount');
         $this->total       = $this->subtotal + $this->tax_amount - $this->discount_amount;
-        $this->amount_due  = $this->total - $this->amount_paid - $this->withholding_tax_amount;
+        $this->amount_due  = $this->total - $this->amount_paid - $this->amount_credited - $this->withholding_tax_amount;
         $this->save();
+    }
+
+    public function creditNotes(): HasMany
+    {
+        return $this->hasMany(CreditNote::class);
     }
 
     /** The latest bridge request reporting this invoice to ZRA (bridge mode only). */

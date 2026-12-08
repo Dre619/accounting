@@ -130,6 +130,11 @@ class Company extends Model
         return $this->hasMany(Invoice::class);
     }
 
+    public function creditNotes(): HasMany
+    {
+        return $this->hasMany(CreditNote::class);
+    }
+
     public function bills(): HasMany
     {
         return $this->hasMany(Bill::class);
@@ -399,6 +404,14 @@ class Company extends Model
     {
         return $this->nextDocumentNumber(
             fn () => $this->purchaseOrders()->withTrashed(), 'po_number', 'PO-'
+        );
+    }
+
+    /** Next credit note number, e.g. "CN-0007". */
+    public function nextCreditNoteNumber(): string
+    {
+        return $this->nextDocumentNumber(
+            fn () => $this->creditNotes(), 'credit_note_number', 'CN-'
         );
     }
 

@@ -161,7 +161,8 @@ class PaymentService
         // on the document so amount_due matches the grossed-up receivable posting.
         $doc->withholding_tax_amount = (float) $doc->withholding_tax_amount + $whtShare;
         $doc->amount_paid = $doc->amount_paid + $amount;
-        $doc->amount_due  = max(0, $doc->total - $doc->amount_paid - $doc->withholding_tax_amount);
+        // Credit notes (invoices only) also reduce what is owed.
+        $doc->amount_due  = max(0, $doc->total - $doc->amount_paid - (float) ($doc->amount_credited ?? 0) - $doc->withholding_tax_amount);
 
         // Never move a voided document back into a live status.
         if ($doc->status !== 'void') {
@@ -183,13 +184,17 @@ class PaymentService
         }
 
         $doc->amount_paid = max(0, $doc->amount_paid - $alloc->amount);
-        $doc->amount_due  = $doc->total - $doc->amount_paid - $doc->withholding_tax_amount;
+        $doc->amount_due  = $doc->total - $doc->amount_paid - (float) ($doc->amount_credited ?? 0) - $doc->withholding_tax_amount;
 
         // A voided document stays voided. Recomputing its status from amount_paid
         // would resurrect it to 'sent', letting it be voided a second time and
         // posting a duplicate reversal that double-credits receivables.
         if ($doc->status !== 'void') {
-            $doc->status = $doc->amount_paid > 0 ? 'partial' : ($doc instanceof Invoice ? 'sent' : 'approved');
+            $doc->status = match (true) {
+                $doc->amount_due <= 0  => 'paid', // the rest was credited
+                $doc->amount_paid > 0  => 'partial',
+                default                => $doc instanceof Invoice ? 'sent' : 'approved',
+            };
         }
 
         $doc->save();

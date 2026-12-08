@@ -92,6 +92,22 @@ class InvoiceService
             'This invoice has payments allocated to it. Unallocate or refund the payment before voiding.'
         );
 
+        // A ZRA receipt cannot be withdrawn: once the invoice is fiscalised (or on its way
+        // to the VSDC) the only correct reversal is a credit note, reported to ZRA too.
+        abort_if(
+            $invoice->zra_submitted_at || $invoice->vsdcRequest?->isActive(),
+            422,
+            'This invoice has been reported to ZRA and cannot be voided. Issue a credit note instead.'
+        );
+
+        // Voiding reverses the whole invoice entry; with credit notes posted as well,
+        // the credited part would be reversed twice.
+        abort_if(
+            $invoice->creditNotes()->exists(),
+            422,
+            'This invoice has credit notes. Issue a further credit note for the rest instead of voiding it.'
+        );
+
         return DB::transaction(function () use ($invoice) {
             $invoice->update([
                 'status'     => 'void',

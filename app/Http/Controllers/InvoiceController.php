@@ -89,6 +89,9 @@ class InvoiceController extends Controller
                 ...Company::PAYMENT_DETAIL_FIELDS,
             ),
             'zraQueue' => $invoice->vsdcRequest?->toStatusArray(),
+            'creditNotes' => $invoice->creditNotes()
+                ->orderBy('id')
+                ->get(['id', 'credit_note_number', 'issue_date', 'reason_code', 'total', 'zra_submitted_at']),
         ]);
     }
 

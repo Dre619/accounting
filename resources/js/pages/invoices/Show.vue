@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
-import { FileCheck2, FileText, Mail, Pencil, Printer, Send, XCircle } from 'lucide-vue-next';
+import { FileCheck2, FileMinus, FileText, Mail, Pencil, Printer, Send, XCircle } from 'lucide-vue-next';
 import { computed } from 'vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,7 @@ interface Invoice {
     issue_date: string; due_date: string; reference: string | null;
     notes: string | null; footer: string | null;
     subtotal: string; tax_amount: string; discount_amount: string; total: string;
-    amount_paid: string; amount_due: string;
+    amount_paid: string; amount_credited: string; amount_due: string;
     contact: Contact; items: Item[];
     created_by: { name: string } | null;
     zra_submitted_at: string | null;
@@ -44,7 +44,9 @@ interface Company {
     payment_instructions: string | null;
 }
 
-const props = defineProps<{ invoice: Invoice; company: Company; zraQueue: ZraQueue | null }>();
+interface CreditNoteRow { id: number; credit_note_number: string; issue_date: string; reason_code: string; total: string; zra_submitted_at: string | null }
+
+const props = defineProps<{ invoice: Invoice; company: Company; zraQueue: ZraQueue | null; creditNotes: CreditNoteRow[] }>();
 
 const bankRows = computed(() => ([
     ['Bank', props.company.bank_name],
@@ -66,6 +68,14 @@ const showPaymentDetails = computed(() =>
     && (bankRows.value.length > 0 || momoRows.value.length > 0 || !!props.company.payment_instructions));
 
 const zraBusy = computed(() => props.zraQueue?.status === 'queued' || props.zraQueue?.status === 'delivering');
+
+// Once ZRA has the invoice (or it is on its way), or part of it was credited, it can only be reversed by credit note.
+const canVoid = computed(() =>
+    !['void', 'paid'].includes(props.invoice.status)
+    && !props.invoice.zra_submitted_at && !zraBusy.value && props.creditNotes.length === 0);
+
+const canCredit = computed(() =>
+    !['draft', 'void'].includes(props.invoice.status) && Number(props.invoice.amount_due) > 0);
 
 const statusVariant: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
     paid: 'default', sent: 'secondary', partial: 'secondary',
@@ -146,7 +156,12 @@ function emailInvoice() {
                         variant="outline" @click="submitToZra">
                         <FileCheck2 class="mr-2 h-4 w-4" /> Submit to ZRA
                     </Button>
-                    <Button v-if="!['void','paid'].includes(invoice.status)"
+                    <Button v-if="canCredit" variant="outline" as-child>
+                        <Link :href="`/invoices/${invoice.id}/credit-notes/create`">
+                            <FileMinus class="mr-2 h-4 w-4" /> Credit Note
+                        </Link>
+                    </Button>
+                    <Button v-if="canVoid"
                         variant="destructive" @click="voidInvoice">
                         <XCircle class="mr-2 h-4 w-4" /> Void
                     </Button>
@@ -243,6 +258,10 @@ function emailInvoice() {
                                 <dt>Paid</dt>
                                 <dd>ZMW {{ fmt(invoice.amount_paid) }}</dd>
                             </div>
+                            <div v-if="Number(invoice.amount_credited) > 0" class="flex justify-between text-muted-foreground">
+                                <dt>Credited</dt>
+                                <dd>− ZMW {{ fmt(invoice.amount_credited) }}</dd>
+                            </div>
                             <div v-if="Number(invoice.amount_due) > 0" class="flex justify-between font-semibold text-amber-600">
                                 <dt>Amount Due</dt>
                                 <dd>ZMW {{ fmt(invoice.amount_due) }}</dd>
@@ -302,6 +321,33 @@ function emailInvoice() {
                         <p v-if="invoice.notes" class="whitespace-pre-line"><span class="font-medium text-foreground">Notes:</span> {{ invoice.notes }}</p>
                         <p v-if="invoice.footer" class="whitespace-pre-line">{{ invoice.footer }}</p>
                     </div>
+                </CardContent>
+            </Card>
+
+            <!-- Credit notes against this invoice -->
+            <Card v-if="creditNotes.length">
+                <CardContent class="p-6">
+                    <p class="font-semibold text-xs uppercase tracking-wider text-muted-foreground mb-3">Credit Notes</p>
+                    <table class="w-full text-sm">
+                        <tbody>
+                            <tr v-for="note in creditNotes" :key="note.id" class="border-b last:border-0">
+                                <td class="py-2">
+                                    <Link :href="`/credit-notes/${note.id}`" class="font-mono font-medium text-primary hover:underline">
+                                        {{ note.credit_note_number }}
+                                    </Link>
+                                </td>
+                                <td class="py-2 text-muted-foreground">
+                                    {{ new Date(note.issue_date).toLocaleDateString('en-ZM', { day:'numeric', month:'short', year:'numeric' }) }}
+                                </td>
+                                <td class="py-2">
+                                    <Badge :variant="note.zra_submitted_at ? 'default' : 'outline'">
+                                        {{ note.zra_submitted_at ? 'On ZRA' : 'Not on ZRA' }}
+                                    </Badge>
+                                </td>
+                                <td class="py-2 text-right font-medium">ZMW {{ fmt(note.total) }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </CardContent>
             </Card>
         </div>

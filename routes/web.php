@@ -90,6 +90,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('invoices/{invoice}/void', [InvoiceController::class, 'void'])->name('invoices.void');
             Route::get('invoices/{invoice}/print', [InvoiceController::class, 'print'])->name('invoices.print');
 
+            Route::get('invoices/{invoice}/credit-notes/create', [\App\Http\Controllers\CreditNoteController::class, 'create'])->name('credit-notes.create');
+            Route::post('invoices/{invoice}/credit-notes', [\App\Http\Controllers\CreditNoteController::class, 'store'])->name('credit-notes.store');
+            Route::get('credit-notes/{creditNote}', [\App\Http\Controllers\CreditNoteController::class, 'show'])->name('credit-notes.show');
+            Route::get('credit-notes/{creditNote}/print', [\App\Http\Controllers\CreditNoteController::class, 'print'])->name('credit-notes.print');
+
             Route::resource('sales-orders', \App\Http\Controllers\SalesOrderController::class);
             Route::get('sales-orders/{salesOrder}/print', [\App\Http\Controllers\SalesOrderController::class, 'print'])->name('sales-orders.print');
             Route::post('sales-orders/{salesOrder}/send', [\App\Http\Controllers\SalesOrderController::class, 'send'])->name('sales-orders.send');
@@ -179,6 +184,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             // ZRA Smart Invoice / VSDC (Business only)
             Route::middleware('plan.feature:zra_vsdc')->group(function () {
                 Route::post('invoices/{invoice}/zra-submit', [ZraVsdcController::class, 'submit'])->name('invoices.zra-submit');
+                Route::post('credit-notes/{creditNote}/zra-submit', [\App\Http\Controllers\CreditNoteController::class, 'submitZra'])->name('credit-notes.zra-submit');
                 Route::post('settings/vsdc/initialize', [ZraVsdcController::class, 'initialize'])->name('vsdc.initialize');
 
                 Route::get('zra', [ZraVsdcController::class, 'index'])->name('zra.index');

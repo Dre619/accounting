@@ -4,9 +4,13 @@ namespace App\Services;
 
 use App\Models\Bill;
 use App\Models\Company;
+use App\Models\Contact;
+use App\Models\CreditNote;
 use App\Models\Invoice;
 use App\Models\VsdcRequest;
 use App\Services\Vsdc\VsdcBridgeQueue;
+use App\Services\Vsdc\ZraItemRegistry;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -25,7 +29,10 @@ class ZraVsdcService
     public const ENDPOINT_SALE = '/trnsSales/saveSales';
     public const ENDPOINT_PURCHASE = '/trnsPurchase/savePurchase';
 
-    public function __construct(private readonly VsdcBridgeQueue $bridge) {}
+    public function __construct(
+        private readonly VsdcBridgeQueue $bridge,
+        private readonly ZraItemRegistry $items,
+    ) {}
 
     /**
      * Initialize the VSDC device for a company and store the returned SDC ID + MRC number.
@@ -76,6 +83,33 @@ class ZraVsdcService
         }
 
         return $this->applySale($invoice, $this->post($company, self::ENDPOINT_SALE, $payload));
+    }
+
+    /**
+     * Report a credit note to ZRA as a refund receipt (rcptTyCd R) against its
+     * invoice's ZRA receipt, and store the receipt data on the credit note.
+     *
+     * @return array|null The raw `data` block from the VSDC, or null when queued for the bridge
+     * @throws RuntimeException on HTTP failure, non-000 result code, or when the invoice is not on ZRA yet
+     */
+    public function submitCreditNote(CreditNote $note): ?array
+    {
+        $company = $note->company;
+        $this->assertConfigured($company);
+
+        if (! $note->invoice?->zra_rcpt_no) {
+            throw new RuntimeException("Invoice {$note->invoice?->invoice_number} has not been accepted by ZRA yet. Submit it first, then the credit note.");
+        }
+
+        $payload = $this->buildCreditNotePayload($note, $company);
+
+        if ($company->usesVsdcBridge()) {
+            $this->bridge->enqueue($company, VsdcRequest::KIND_CREDIT_NOTE, self::ENDPOINT_SALE, $payload, $note);
+
+            return null;
+        }
+
+        return $this->applySale($note, $this->post($company, self::ENDPOINT_SALE, $payload));
     }
 
     /**
@@ -151,9 +185,10 @@ class ZraVsdcService
 
         DB::transaction(function () use ($request, $httpStatus, $decoded) {
             match ($request->kind) {
-                VsdcRequest::KIND_INITIALIZE => $this->applyInitialization($request->company, $decoded),
-                VsdcRequest::KIND_SALE       => $this->applySale($request->document, $decoded),
-                VsdcRequest::KIND_PURCHASE   => $this->applyPurchase($request->document, $decoded),
+                VsdcRequest::KIND_INITIALIZE   => $this->applyInitialization($request->company, $decoded),
+                VsdcRequest::KIND_SALE,
+                VsdcRequest::KIND_CREDIT_NOTE  => $this->applySale($request->document, $decoded),
+                VsdcRequest::KIND_PURCHASE     => $this->applyPurchase($request->document, $decoded),
             };
 
             $request->markSucceeded($httpStatus, $decoded);
@@ -175,11 +210,12 @@ class ZraVsdcService
         return $data;
     }
 
-    private function applySale(Invoice $invoice, array $response): array
+    /** Store a sales receipt (invoice) or refund receipt (credit note) on its document. */
+    private function applySale(Invoice|CreditNote $document, array $response): array
     {
         $data = $response['data'] ?? [];
 
-        $invoice->update([
+        $document->update([
             'zra_submitted_at'  => now(),
             'zra_rcpt_no'       => $data['rcptNo']    ?? null,
             'zra_internal_data' => $data['intrlData'] ?? null,
@@ -203,133 +239,98 @@ class ZraVsdcService
         return $data;
     }
 
-    // ── Private helpers ───────────────────────────────────────────────────────
+    // ── Payloads ──────────────────────────────────────────────────────────────
 
     private function buildSalePayload(Invoice $invoice, Company $company): array
     {
-        $items     = $invoice->items->load(['taxRate', 'goodsCode', 'serviceCode']);
-        $issueDt   = $invoice->issue_date->format('Ymd');
+        return $this->salesPayload($company, $invoice->items->load(['taxRate', 'goodsCode', 'serviceCode']), [
+            'orgInvcNo' => 0,
+            'cisInvcNo' => $invoice->invoice_number,
+            'rcptTyCd'  => 'S',
+            'salesDt'   => $invoice->issue_date->format('Ymd'),
+            'rfdRsnCd'  => null,
+            'totAmt'    => (float) $invoice->total,
+            'remark'    => $invoice->notes,
+            'contact'   => $invoice->contact,
+            'btmMsg'    => $invoice->footer ?? '',
+        ]);
+    }
+
+    /** A credit note is a refund receipt pointing at the invoice's ZRA receipt number. */
+    private function buildCreditNotePayload(CreditNote $note, Company $company): array
+    {
+        return $this->salesPayload($company, $note->items->load(['taxRate', 'goodsCode', 'serviceCode']), [
+            'orgInvcNo' => (int) $note->invoice->zra_rcpt_no,
+            'cisInvcNo' => $note->credit_note_number,
+            'rcptTyCd'  => 'R',
+            'salesDt'   => $note->issue_date->format('Ymd'),
+            'rfdRsnCd'  => $note->reason_code,
+            'totAmt'    => (float) $note->total,
+            'remark'    => $note->reason_note,
+            'contact'   => $note->contact,
+            'btmMsg'    => '',
+        ]);
+    }
+
+    /**
+     * The saveSales body shared by sales receipts and refund receipts.
+     *
+     * @param  array{orgInvcNo: int, cisInvcNo: string, rcptTyCd: string, salesDt: string, rfdRsnCd: ?string, totAmt: float, remark: ?string, contact: ?Contact, btmMsg: string}  $doc
+     */
+    private function salesPayload(Company $company, Collection $items, array $doc): array
+    {
         $confirmDt = now()->format('YmdHis');
-
-        // Aggregate taxable + tax amounts per ZRA tax category
-        $taxBuckets = ['A' => ['taxbl' => 0.0, 'tax' => 0.0],
-                       'B' => ['taxbl' => 0.0, 'tax' => 0.0],
-                       'C1'=> ['taxbl' => 0.0, 'tax' => 0.0],
-                       'C2'=> ['taxbl' => 0.0, 'tax' => 0.0],
-                       'C3'=> ['taxbl' => 0.0, 'tax' => 0.0],
-                       'D' => ['taxbl' => 0.0, 'tax' => 0.0]];
-
-        $itemList = [];
-        foreach ($items as $seq => $item) {
-            $clsCd = $item->itemClsCd();
-            if (! $clsCd) {
-                throw new RuntimeException(
-                    "Item \"{$item->description}\" is missing a ZRA classification code. Please assign a ZRA code to all line items before submitting."
-                );
-            }
-
-            $taxCd  = $this->mapTaxType($item->taxRate?->rate);
-            $taxbl  = (float) $item->subtotal;
-            $taxAmt = (float) $item->tax_amount;
-
-            $taxBuckets[$taxCd]['taxbl'] += $taxbl;
-            $taxBuckets[$taxCd]['tax']   += $taxAmt;
-
-            $itemList[] = [
-                'itemSeq'       => $seq + 1,
-                'itemCd'        => $this->itemCode($seq + 1),
-                'itemClsCd'     => $clsCd,
-                'itemNm'        => mb_substr($item->description, 0, 100),
-                'bcd'           => null,
-                'pkgUnitCd'     => 'NT',
-                'pkg'           => 1,
-                'qtyUnitCd'     => 'BA',
-                'qty'           => (float) $item->quantity,
-                'prc'           => (float) $item->unit_price,
-                'splyAmt'       => $taxbl,
-                'dcRt'          => (float) $item->discount_percent,
-                'dcAmt'         => round((float) $item->quantity * (float) $item->unit_price * ((float) $item->discount_percent / 100), 2),
-                'isrccCd'       => null,
-                'isrccNm'       => null,
-                'isrcRt'        => null,
-                'isrcAmt'       => null,
-                'vatCatCd'      => $taxCd,
-                'exciseTxCatCd' => null,
-                'taxblAmt'      => $taxbl,
-                'taxAmt'        => $taxAmt,
-                'totAmt'        => (float) $item->total,
-            ];
-        }
-
-        $totTaxblAmt = array_sum(array_column($taxBuckets, 'taxbl'));
-        $totTaxAmt   = array_sum(array_column($taxBuckets, 'tax'));
+        [$itemList, $taxBuckets] = $this->lineItems($company, $items, withSalesTaxFields: true);
 
         return [
             'tpin'         => $company->tpin,
             'bhfId'        => $company->vsdc_bhf_id,
-            'orgInvcNo'    => 0,
-            'cisInvcNo'    => $invoice->invoice_number,
-            'custTpin'     => $invoice->contact?->tpin,
-            'custNm'       => $invoice->contact?->name,
+            'orgInvcNo'    => $doc['orgInvcNo'],
+            'cisInvcNo'    => $doc['cisInvcNo'],
+            'custTpin'     => $doc['contact']?->tpin,
+            'custNm'       => $doc['contact']?->name,
             'salesTyCd'    => 'N',
-            'rcptTyCd'     => 'S',
+            'rcptTyCd'     => $doc['rcptTyCd'],
             'pmtTyCd'      => '01',   // cash; extend later if needed
             'salesSttsCd'  => '02',   // approved
             'cfmDt'        => $confirmDt,
-            'salesDt'      => $issueDt,
+            'salesDt'      => $doc['salesDt'],
             'stockRlsDt'   => null,
             'cnclReqDt'    => null,
             'cnclDt'       => null,
-            'rfdDt'        => null,
-            'rfdRsnCd'     => null,
+            'rfdDt'        => $doc['rcptTyCd'] === 'R' ? $confirmDt : null,
+            'rfdRsnCd'     => $doc['rfdRsnCd'],
             'totItemCnt'   => count($itemList),
-            'taxblAmtA'    => $taxBuckets['A']['taxbl'],
-            'taxblAmtB'    => $taxBuckets['B']['taxbl'],
-            'taxblAmtC1'   => $taxBuckets['C1']['taxbl'],
-            'taxblAmtC2'   => $taxBuckets['C2']['taxbl'],
-            'taxblAmtC3'   => $taxBuckets['C3']['taxbl'],
-            'taxblAmtD'    => $taxBuckets['D']['taxbl'],
+            ...$this->taxTotals($taxBuckets),
             'taxblAmtRvat' => 0,
             'taxblAmtTot'  => 0,
             'taxblAmtE'    => 0,
             'taxblAmtF'    => 0,
-            'taxRtA'       => 16.0,
-            'taxRtB'       => 16.0,
-            'taxRtC1'      => 0.0,
-            'taxRtC2'      => 0.0,
-            'taxRtC3'      => 0.0,
-            'taxRtD'       => 0.0,
             'taxRtRvat'    => 16.0,
             'taxRtTot'     => 0.0,
             'taxRtE'       => 0.0,
             'taxRtF'       => 0.0,
-            'taxAmtA'      => $taxBuckets['A']['tax'],
-            'taxAmtB'      => $taxBuckets['B']['tax'],
-            'taxAmtC1'     => $taxBuckets['C1']['tax'],
-            'taxAmtC2'     => $taxBuckets['C2']['tax'],
-            'taxAmtC3'     => $taxBuckets['C3']['tax'],
-            'taxAmtD'      => $taxBuckets['D']['tax'],
             'taxAmtRvat'   => 0,
             'taxAmtTot'    => 0,
             'taxAmtE'      => 0,
             'taxAmtF'      => 0,
-            'totTaxblAmt'  => $totTaxblAmt,
-            'totTaxAmt'    => $totTaxAmt,
-            'totAmt'       => (float) $invoice->total,
+            'totTaxblAmt'  => array_sum(array_column($taxBuckets, 'taxbl')),
+            'totTaxAmt'    => array_sum(array_column($taxBuckets, 'tax')),
+            'totAmt'       => $doc['totAmt'],
             'prchrAcptcYn' => 'N',
-            'remark'       => $invoice->notes ? mb_substr($invoice->notes, 0, 200) : null,
+            'remark'       => $doc['remark'] ? mb_substr($doc['remark'], 0, 200) : null,
             'regrId'       => 'admin',
             'regrNm'       => $company->name,
             'modrId'       => 'admin',
             'modrNm'       => $company->name,
             'receipt'      => [
-                'custTpin'     => $invoice->contact?->tpin,
+                'custTpin'     => $doc['contact']?->tpin,
                 'custMblNo'    => null,
                 'rptNo'        => 1,
                 'trdeNm'       => $company->name,
                 'adrs'         => $company->address,
                 'topMsg'       => 'Thank you for your business',
-                'btmMsg'       => $invoice->footer ?? '',
+                'btmMsg'       => $doc['btmMsg'],
                 'prchrAcptcYn' => 'N',
             ],
             'itemList' => $itemList,
@@ -338,55 +339,7 @@ class ZraVsdcService
 
     private function buildPurchasePayload(Bill $bill, Company $company): array
     {
-        $items     = $bill->items->load(['taxRate', 'goodsCode', 'serviceCode']);
-        $issueDt   = $bill->issue_date->format('Ymd');
-        $confirmDt = now()->format('YmdHis');
-
-        $taxBuckets = ['A' => ['taxbl' => 0.0, 'tax' => 0.0],
-                       'B' => ['taxbl' => 0.0, 'tax' => 0.0],
-                       'C1'=> ['taxbl' => 0.0, 'tax' => 0.0],
-                       'C2'=> ['taxbl' => 0.0, 'tax' => 0.0],
-                       'C3'=> ['taxbl' => 0.0, 'tax' => 0.0],
-                       'D' => ['taxbl' => 0.0, 'tax' => 0.0]];
-
-        $itemList = [];
-        foreach ($items as $seq => $item) {
-            $clsCd = $item->itemClsCd();
-            if (! $clsCd) {
-                throw new RuntimeException(
-                    "Item \"{$item->description}\" is missing a ZRA classification code. Please assign a ZRA code to all line items before submitting."
-                );
-            }
-
-            $taxCd  = $this->mapTaxType($item->taxRate?->rate);
-            $taxbl  = (float) $item->subtotal;
-            $taxAmt = (float) $item->tax_amount;
-
-            $taxBuckets[$taxCd]['taxbl'] += $taxbl;
-            $taxBuckets[$taxCd]['tax']   += $taxAmt;
-
-            $itemList[] = [
-                'itemSeq'       => $seq + 1,
-                'itemCd'        => $this->itemCode($seq + 1),
-                'itemClsCd'     => $clsCd,
-                'itemNm'        => mb_substr($item->description, 0, 100),
-                'bcd'           => null,
-                'pkgUnitCd'     => 'NT',
-                'pkg'           => 1,
-                'qtyUnitCd'     => 'BA',
-                'qty'           => (float) $item->quantity,
-                'prc'           => (float) $item->unit_price,
-                'splyAmt'       => $taxbl,
-                'dcRt'          => (float) $item->discount_percent,
-                'dcAmt'         => round((float) $item->quantity * (float) $item->unit_price * ((float) $item->discount_percent / 100), 2),
-                'taxblAmt'      => $taxbl,
-                'taxAmt'        => $taxAmt,
-                'totAmt'        => (float) $item->total,
-            ];
-        }
-
-        $totTaxblAmt = array_sum(array_column($taxBuckets, 'taxbl'));
-        $totTaxAmt   = array_sum(array_column($taxBuckets, 'tax'));
+        [$itemList, $taxBuckets] = $this->lineItems($company, $bill->items->load(['taxRate', 'goodsCode', 'serviceCode']), withSalesTaxFields: false);
 
         return [
             'tpin'         => $company->tpin,
@@ -400,29 +353,12 @@ class ZraVsdcService
             'rcptTyCd'     => 'P',
             'pmtTyCd'      => '01',
             'pchsSttsCd'   => '02',
-            'cfmDt'        => $confirmDt,
-            'pchsDt'       => $issueDt,
+            'cfmDt'        => now()->format('YmdHis'),
+            'pchsDt'       => $bill->issue_date->format('Ymd'),
             'totItemCnt'   => count($itemList),
-            'taxblAmtA'    => $taxBuckets['A']['taxbl'],
-            'taxblAmtB'    => $taxBuckets['B']['taxbl'],
-            'taxblAmtC1'   => $taxBuckets['C1']['taxbl'],
-            'taxblAmtC2'   => $taxBuckets['C2']['taxbl'],
-            'taxblAmtC3'   => $taxBuckets['C3']['taxbl'],
-            'taxblAmtD'    => $taxBuckets['D']['taxbl'],
-            'taxRtA'       => 16.0,
-            'taxRtB'       => 16.0,
-            'taxRtC1'      => 0.0,
-            'taxRtC2'      => 0.0,
-            'taxRtC3'      => 0.0,
-            'taxRtD'       => 0.0,
-            'taxAmtA'      => $taxBuckets['A']['tax'],
-            'taxAmtB'      => $taxBuckets['B']['tax'],
-            'taxAmtC1'     => $taxBuckets['C1']['tax'],
-            'taxAmtC2'     => $taxBuckets['C2']['tax'],
-            'taxAmtC3'     => $taxBuckets['C3']['tax'],
-            'taxAmtD'      => $taxBuckets['D']['tax'],
-            'totTaxblAmt'  => $totTaxblAmt,
-            'totTaxAmt'    => $totTaxAmt,
+            ...$this->taxTotals($taxBuckets),
+            'totTaxblAmt'  => array_sum(array_column($taxBuckets, 'taxbl')),
+            'totTaxAmt'    => array_sum(array_column($taxBuckets, 'tax')),
             'totAmt'       => (float) $bill->total,
             'remark'       => $bill->notes ? mb_substr($bill->notes, 0, 200) : null,
             'regrId'       => 'admin',
@@ -431,6 +367,96 @@ class ZraVsdcService
             'modrNm'       => $company->name,
             'itemList'     => $itemList,
         ];
+    }
+
+    /**
+     * The itemList of a document, and its taxable and tax amounts per ZRA tax category.
+     * Each line is reported under its item's permanent ZRA item code.
+     *
+     * @return array{0: list<array<string, mixed>>, 1: array<string, array{taxbl: float, tax: float}>}
+     * @throws RuntimeException when a line has no ZRA classification code
+     */
+    private function lineItems(Company $company, Collection $items, bool $withSalesTaxFields): array
+    {
+        $taxBuckets = array_fill_keys(['A', 'B', 'C1', 'C2', 'C3', 'D'], ['taxbl' => 0.0, 'tax' => 0.0]);
+        $itemList = [];
+
+        foreach ($items->values() as $seq => $item) {
+            $clsCd = $item->itemClsCd();
+            if (! $clsCd) {
+                throw new RuntimeException(
+                    "Item \"{$item->description}\" is missing a ZRA classification code. Please assign a ZRA code to all line items before submitting."
+                );
+            }
+
+            $zraItem = $this->items->resolve($company, $item->product_id, (string) $item->item_type, $item->description, $clsCd);
+
+            $taxCd  = $this->mapTaxType($item->taxRate?->rate);
+            $taxbl  = (float) $item->subtotal;
+            $taxAmt = (float) $item->tax_amount;
+
+            $taxBuckets[$taxCd]['taxbl'] += $taxbl;
+            $taxBuckets[$taxCd]['tax']   += $taxAmt;
+
+            $line = [
+                'itemSeq'   => $seq + 1,
+                'itemCd'    => $zraItem->item_cd,
+                'itemClsCd' => $clsCd,
+                'itemNm'    => mb_substr($item->description, 0, 100),
+                'bcd'       => null,
+                'pkgUnitCd' => $zraItem->pkg_unit_cd,
+                'pkg'       => 1,
+                'qtyUnitCd' => $zraItem->qty_unit_cd,
+                'qty'       => (float) $item->quantity,
+                'prc'       => (float) $item->unit_price,
+                'splyAmt'   => $taxbl,
+                'dcRt'      => (float) $item->discount_percent,
+                'dcAmt'     => round((float) $item->quantity * (float) $item->unit_price * ((float) $item->discount_percent / 100), 2),
+            ];
+
+            if ($withSalesTaxFields) {
+                $line += [
+                    'isrccCd'       => null,
+                    'isrccNm'       => null,
+                    'isrcRt'        => null,
+                    'isrcAmt'       => null,
+                    'vatCatCd'      => $taxCd,
+                    'exciseTxCatCd' => null,
+                ];
+            }
+
+            $itemList[] = $line + [
+                'taxblAmt' => $taxbl,
+                'taxAmt'   => $taxAmt,
+                'totAmt'   => (float) $item->total,
+            ];
+        }
+
+        return [$itemList, $taxBuckets];
+    }
+
+    /**
+     * taxblAmtA…D, taxRtA…D and taxAmtA…D for a document.
+     *
+     * @param  array<string, array{taxbl: float, tax: float}>  $buckets
+     * @return array<string, float>
+     */
+    private function taxTotals(array $buckets): array
+    {
+        $rates = ['A' => 16.0, 'B' => 16.0, 'C1' => 0.0, 'C2' => 0.0, 'C3' => 0.0, 'D' => 0.0];
+        $out = [];
+
+        foreach ($rates as $cat => $rate) {
+            $out["taxblAmt{$cat}"] = $buckets[$cat]['taxbl'];
+        }
+        foreach ($rates as $cat => $rate) {
+            $out["taxRt{$cat}"] = $rate;
+        }
+        foreach ($rates as $cat => $rate) {
+            $out["taxAmt{$cat}"] = $buckets[$cat]['tax'];
+        }
+
+        return $out;
     }
 
     /**
@@ -449,14 +475,6 @@ class ZraVsdcService
             0  => 'C3',
             default => 'D',
         };
-    }
-
-    /**
-     * Generate a simple ZRA item code: ZM2NTBA + zero-padded sequence.
-     */
-    private function itemCode(int $seq): string
-    {
-        return 'ZM2NTBA' . str_pad((string) $seq, 7, '0', STR_PAD_LEFT);
     }
 
     /**

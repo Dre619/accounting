@@ -24,6 +24,7 @@ class VsdcRequest extends Model
     public const KIND_INITIALIZE = 'initialize';
     public const KIND_SALE = 'sale';
     public const KIND_PURCHASE = 'purchase';
+    public const KIND_CREDIT_NOTE = 'credit_note';
 
     /** Deliveries allowed before a request stops being retried automatically. */
     public const MAX_ATTEMPTS = 8;
