@@ -87,6 +87,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
             Route::resource('invoices', InvoiceController::class);
             Route::post('invoices/{invoice}/send', [InvoiceController::class, 'send'])->name('invoices.send');
+            Route::post('invoices/{invoice}/issue-and-pay', [InvoiceController::class, 'issueAndPay'])->name('invoices.issue-and-pay');
             Route::post('invoices/{invoice}/void', [InvoiceController::class, 'void'])->name('invoices.void');
             Route::get('invoices/{invoice}/print', [InvoiceController::class, 'print'])->name('invoices.print');
 
@@ -125,6 +126,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
             // Products & inventory (Growth+)
             Route::middleware('plan.feature:inventory')->group(function () {
+                Route::get('item-classes/suggest', [\App\Http\Controllers\ZraItemClassController::class, 'suggest'])->name('item-classes.suggest');
                 Route::resource('products', \App\Http\Controllers\ProductController::class);
                 Route::post('products/{product}/adjust', [\App\Http\Controllers\ProductController::class, 'adjust'])->name('products.adjust');
             });
@@ -196,6 +198,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::post('zra/codes/sync', [ZraVsdcController::class, 'syncCodes'])->name('zra.codes.sync');
                 Route::post('zra/branch-data/sync', [ZraVsdcController::class, 'syncBranchData'])->name('zra.branch-data.sync');
                 Route::post('zra/stock/report', [ZraVsdcController::class, 'reportStock'])->name('zra.stock.report');
+                Route::post('zra/auto-submit', [ZraVsdcController::class, 'autoSubmit'])->name('zra.auto-submit');
                 Route::get('zra/incoming', [\App\Http\Controllers\ZraIncomingController::class, 'index'])->name('zra.incoming');
                 Route::post('zra/incoming/sync', [\App\Http\Controllers\ZraIncomingController::class, 'sync'])->name('zra.incoming.sync');
                 Route::post('zra/purchases/{purchase}/bill', [\App\Http\Controllers\ZraIncomingController::class, 'recordAsBill'])->name('zra.purchases.bill');

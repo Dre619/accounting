@@ -44,7 +44,7 @@ class ZraVsdcController extends Controller
                 'name', 'tpin',
                 'vsdc_mode', 'vsdc_url', 'vsdc_bhf_id', 'vsdc_dvc_srl_no',
                 'vsdc_initialized', 'vsdc_sdc_id', 'vsdc_mrc_no',
-                'vsdc_status', 'vsdc_last_seen_at',
+                'vsdc_status', 'vsdc_last_seen_at', 'zra_auto_submit',
             ]),
             // The token itself is managed by CloudOne support on the admin side.
             'bridge'       => $company->usesVsdcBridge() ? Arr::except($this->bridgeStatus->for($company), ['token_hint']) : null,
@@ -94,6 +94,18 @@ class ZraVsdcController extends Controller
                     ]),
             ],
         ]);
+    }
+
+    /** Turn automatic submission of issued invoices and approved bills on or off. */
+    public function autoSubmit(Request $request): RedirectResponse
+    {
+        $company = $this->managedCompany($request);
+        $on = $request->validate(['on' => ['required', 'boolean']])['on'];
+        $company->update(['zra_auto_submit' => $on]);
+
+        return back()->with('success', $on
+            ? 'Invoices are now sent to ZRA when issued, and bills when approved.'
+            : 'Automatic sending is off: use Submit to ZRA on each invoice and bill.');
     }
 
     /** Fetch the company's branches, its items on ZRA and stock reported to it. */

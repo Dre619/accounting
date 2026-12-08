@@ -245,7 +245,7 @@ function clearZraFile(e: Event) {
                                     <option value="goods">Goods</option>
                                 </select>
 
-                                <ZraClassPicker v-model="item.cls_code_id" :item-type="item.item_type" :options="clsOptions(item)" :zra-search="zraClassSearch" />
+                                <ZraClassPicker v-model="item.cls_code_id" :item-type="item.item_type" :options="clsOptions(item)" :zra-search="zraClassSearch" :suggest-from="item.description" />
                             </template>
 
                             <!-- Account -->

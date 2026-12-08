@@ -157,7 +157,7 @@ function fmt(v: number) { return v.toLocaleString('en-ZM', { minimumFractionDigi
                                     <option value="goods">Goods</option>
                                 </select>
 
-                                <ZraClassPicker v-model="item.cls_code_id" :item-type="item.item_type" :options="clsOptions(item)" :zra-search="zraClassSearch" />
+                                <ZraClassPicker v-model="item.cls_code_id" :item-type="item.item_type" :options="clsOptions(item)" :zra-search="zraClassSearch" :suggest-from="item.description" />
                             </template>
 
                             <select v-model="item.account_id" class="h-9 w-full rounded-md border border-input bg-transparent px-2 py-1 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">

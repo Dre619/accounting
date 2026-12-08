@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Account;
+use App\Services\Vsdc\ProductClassification;
 use App\Models\Bill;
 use App\Models\BillItem;
 use App\Models\Company;
@@ -116,6 +117,9 @@ class BillService
         $kept     = [];
 
         foreach ($items as $i => $itemData) {
+            $itemData = ProductClassification::fill($bill->company_id, $itemData);
+            ProductClassification::learn($bill->company_id, $itemData);
+
             $taxRate  = isset($itemData['tax_rate_id']) ? TaxRate::find($itemData['tax_rate_id']) : null;
             $gross    = ($itemData['quantity'] ?? 1) * ($itemData['unit_price'] ?? 0);
             $discount = $gross * (($itemData['discount_percent'] ?? 0) / 100);

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Account;
+use App\Services\Vsdc\ProductClassification;
 use App\Models\Company;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
@@ -137,6 +138,9 @@ class InvoiceService
         $kept     = [];
 
         foreach ($items as $i => $itemData) {
+            $itemData = ProductClassification::fill($invoice->company_id, $itemData);
+            ProductClassification::learn($invoice->company_id, $itemData);
+
             $taxRate = isset($itemData['tax_rate_id'])
                 ? TaxRate::find($itemData['tax_rate_id'])
                 : null;

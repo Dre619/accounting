@@ -3,7 +3,6 @@
 namespace App\Console\Commands;
 
 use App\Models\Company;
-use App\Services\PlanFeatures;
 use App\Services\ZraVsdcService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
@@ -24,7 +23,7 @@ class ReportZraStock extends Command
             ->where('vsdc_initialized', true)
             ->when($this->option('company'), fn ($q, $id) => $q->whereKey($id))
             ->get()
-            ->filter(fn (Company $c) => $c->isVsdcReady() && $this->hasSmartInvoice($c));
+            ->filter(fn (Company $c) => $c->isVsdcReady() && $c->hasFeature('zra_vsdc'));
 
         $failed = 0;
         foreach ($companies as $company) {
@@ -41,16 +40,5 @@ class ReportZraStock extends Command
         }
 
         return $failed === 0 ? self::SUCCESS : self::FAILURE;
-    }
-
-    private function hasSmartInvoice(Company $company): bool
-    {
-        if ($company->isOnTrial()) {
-            return true;
-        }
-
-        $plan = $company->activeSubscription?->plan;
-
-        return $plan !== null && PlanFeatures::has($plan->slug, 'zra_vsdc');
     }
 }

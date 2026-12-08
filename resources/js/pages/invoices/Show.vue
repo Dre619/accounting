@@ -1,7 +1,11 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
-import { FileCheck2, FileMinus, FileText, Mail, Pencil, Printer, Send, XCircle } from 'lucide-vue-next';
-import { computed } from 'vue';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { Banknote, FileCheck2, FileMinus, FileText, Mail, Pencil, Printer, Send, XCircle } from 'lucide-vue-next';
+import { computed, ref } from 'vue';
+import InputError from '@/components/InputError.vue';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -46,7 +50,33 @@ interface Company {
 
 interface CreditNoteRow { id: number; credit_note_number: string; issue_date: string; reason_code: string; total: string; zra_submitted_at: string | null }
 
-const props = defineProps<{ invoice: Invoice; company: Company; zraQueue: ZraQueue | null; zraQr: string | null; creditNotes: CreditNoteRow[] }>();
+const props = defineProps<{
+    invoice: Invoice; company: Company; zraQueue: ZraQueue | null; zraQr: string | null; creditNotes: CreditNoteRow[];
+    bankAccounts: { id: number; code: string; name: string }[];
+}>();
+
+// ── Issue and record payment ──────────────────────────────────────────────
+// Issuing and recording the payment together lets ZRA see how the sale was paid
+// (cash, mobile money…) rather than a credit sale.
+const paying = ref(false);
+const methods: [string, string][] = [
+    ['cash', 'Cash'], ['airtel_money', 'Airtel Money'], ['mtn_money', 'MTN MoMo'], ['zamtel_money', 'Zamtel Kwacha'],
+    ['bank_transfer', 'Bank transfer'], ['cheque', 'Cheque'], ['other', 'Other'],
+];
+const payForm = useForm({
+    amount: Number(props.invoice.total),
+    method: 'cash',
+    payment_date: new Date().toISOString().slice(0, 10),
+    deposit_account_id: props.bankAccounts[0]?.id ?? null as number | null,
+    reference: '',
+});
+
+function issueAndPay() {
+    payForm.post(`/invoices/${props.invoice.id}/issue-and-pay`, {
+        preserveScroll: true,
+        onSuccess: () => (paying.value = false),
+    });
+}
 
 const bankRows = computed(() => ([
     ['Bank', props.company.bank_name],
@@ -139,7 +169,10 @@ function emailInvoice() {
                             <Pencil class="mr-2 h-4 w-4" /> Edit
                         </Link>
                     </Button>
-                    <Button v-if="['draft','sent'].includes(invoice.status)" @click="sendInvoice">
+                    <Button v-if="invoice.status === 'draft' && bankAccounts.length" @click="paying = true">
+                        <Banknote class="mr-2 h-4 w-4" /> Issue and record payment
+                    </Button>
+                    <Button v-if="['draft','sent'].includes(invoice.status)" :variant="invoice.status === 'draft' && bankAccounts.length ? 'outline' : 'default'" @click="sendInvoice">
                         <Send class="mr-2 h-4 w-4" /> Mark as Sent
                     </Button>
                     <Button v-if="invoice.contact.email && ['draft','sent'].includes(invoice.status)"
@@ -352,5 +385,57 @@ function emailInvoice() {
                 </CardContent>
             </Card>
         </div>
+        <Dialog v-model:open="paying">
+            <DialogContent class="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Issue and record payment</DialogTitle>
+                    <DialogDescription>
+                        Issues invoice {{ invoice.invoice_number }} and records the payment against it, so the invoice reaches ZRA with
+                        the way it was paid.
+                    </DialogDescription>
+                </DialogHeader>
+                <form class="space-y-4" @submit.prevent="issueAndPay">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="space-y-1.5">
+                            <Label for="pay-amount">Amount received</Label>
+                            <Input id="pay-amount" v-model.number="payForm.amount" type="number" step="0.01" min="0.01" :max="Number(invoice.total)" />
+                            <InputError :message="payForm.errors.amount" />
+                        </div>
+                        <div class="space-y-1.5">
+                            <Label for="pay-date">Date</Label>
+                            <Input id="pay-date" v-model="payForm.payment_date" type="date" />
+                            <InputError :message="payForm.errors.payment_date" />
+                        </div>
+                    </div>
+                    <div class="space-y-1.5">
+                        <Label for="pay-method">Paid by</Label>
+                        <select id="pay-method" v-model="payForm.method"
+                            class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                            <option v-for="[value, label] in methods" :key="value" :value="value">{{ label }}</option>
+                        </select>
+                        <InputError :message="payForm.errors.method" />
+                    </div>
+                    <div class="space-y-1.5">
+                        <Label for="pay-account">Received into</Label>
+                        <select id="pay-account" v-model="payForm.deposit_account_id"
+                            class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                            <option v-for="a in bankAccounts" :key="a.id" :value="a.id">{{ a.code }} — {{ a.name }}</option>
+                        </select>
+                        <InputError :message="payForm.errors.deposit_account_id" />
+                    </div>
+                    <div class="space-y-1.5">
+                        <Label for="pay-ref">Reference <span class="text-muted-foreground">(optional)</span></Label>
+                        <Input id="pay-ref" v-model="payForm.reference" placeholder="Receipt or transaction number" />
+                    </div>
+                    <p v-if="payForm.amount < Number(invoice.total)" class="text-xs text-muted-foreground">
+                        Less than the total: the rest stays owing, and ZRA is told the sale was part cash, part credit.
+                    </p>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" @click="paying = false">Cancel</Button>
+                        <Button type="submit" :disabled="payForm.processing">Issue and record payment</Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
     </AppLayout>
 </template>

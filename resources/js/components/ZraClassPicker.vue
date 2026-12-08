@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 /**
  * Picks the ZRA item classification of a line or product.
@@ -16,6 +16,10 @@ const props = defineProps<{
     itemType: 'goods' | 'service';
     options: ClsCode[];
     zraSearch?: boolean;
+    /** The item's name: codes likely to fit it are suggested. */
+    suggestFrom?: string;
+    /** Show the best suggestion under the field, to take with one click, while no code is chosen. */
+    hint?: boolean;
 }>();
 
 const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>();
@@ -74,6 +78,71 @@ async function search(q: string) {
     }
 }
 
+// ── Suggestions from the item's name ─────────────────────────────────────
+interface Suggestions { used: (ClsCode & { product: string })[]; zra: ZraClass[]; local: ClsCode[] }
+
+const suggestions = ref<Suggestions>({ used: [], zra: [], local: [] });
+let suggestedFor = '';
+let suggestTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function loadSuggestions() {
+    const name = (props.suggestFrom ?? '').trim();
+    const key = `${props.itemType}|${name}`;
+    if (key === suggestedFor) {
+        return;
+    }
+    suggestedFor = key;
+
+    if (name.length < 3) {
+        suggestions.value = { used: [], zra: [], local: [] };
+
+        return;
+    }
+
+    try {
+        const res = await fetch(`/item-classes/suggest?type=${props.itemType}&name=${encodeURIComponent(name)}`, { headers: { Accept: 'application/json' } });
+        const data: Suggestions = res.ok ? await res.json() : { used: [], zra: [], local: [] };
+        if (suggestedFor === key) {
+            // Classes from ZRA's list can only be taken where ZRA's list is searchable.
+            suggestions.value = { ...data, zra: props.zraSearch ? data.zra : [] };
+        }
+    } catch {
+        // Suggestions are a convenience: without them the list still works.
+    }
+}
+
+watch(() => [props.suggestFrom, props.itemType, props.modelValue], () => {
+    clearTimeout(suggestTimer);
+    if (props.hint && !props.modelValue) {
+        suggestTimer = setTimeout(loadSuggestions, 600);
+    }
+}, { immediate: true });
+
+const hasSuggestions = computed(() => suggestions.value.used.length + suggestions.value.zra.length + suggestions.value.local.length > 0);
+
+/** The one suggestion offered under the field. */
+const best = computed<{ label: string; code: string | number; take: () => void } | null>(() => {
+    const s = suggestions.value;
+    if (s.used[0]) {
+        return { label: s.used[0].name, code: s.used[0].hs_code, take: () => takeLocal(s.used[0]) };
+    }
+    if (s.zra[0]) {
+        return { label: s.zra[0].name, code: s.zra[0].code, take: () => pickZra(s.zra[0]) };
+    }
+    if (s.local[0]) {
+        return { label: s.local[0].name, code: s.local[0].hs_code, take: () => takeLocal(s.local[0]) };
+    }
+
+    return null;
+});
+
+function takeLocal(c: ClsCode) {
+    if (!all.value.some((o) => o.id === c.id)) {
+        added.value.push({ id: c.id, name: c.name, hs_code: c.hs_code });
+    }
+    choose(c.id);
+}
+
 function xsrf(): string {
     return decodeURIComponent(document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? '');
 }
@@ -100,35 +169,141 @@ async function pickZra(c: ZraClass) {
     }
 }
 
-function toggle() {
-    open.value = !open.value;
-    query.value = '';
+// The list is placed on the page body, next to the button, and kept on screen: it opens
+// upwards when there is more room above, and its height fits the room there is. The page
+// still scrolls while it is open; the list follows the button.
+const button = ref<HTMLElement | null>(null);
+const panel = ref<HTMLElement | null>(null);
+const searchBox = ref<HTMLInputElement | null>(null);
+const place = ref({ top: 'auto', bottom: 'auto', left: '0px', listMax: 256 });
+
+const PANEL_WIDTH = 320;
+const MARGIN = 8;
+
+function position() {
+    const rect = button.value?.getBoundingClientRect();
+    if (!rect) {
+        return;
+    }
+
+    const below = window.innerHeight - rect.bottom - MARGIN;
+    const above = rect.top - MARGIN;
+    const up = below < 300 && above > below;
+    const room = up ? above : below;
+    const left = Math.max(MARGIN, Math.min(rect.left, window.innerWidth - PANEL_WIDTH - MARGIN));
+
+    place.value = {
+        top: up ? 'auto' : `${rect.bottom + 4}px`,
+        bottom: up ? `${window.innerHeight - rect.top + 4}px` : 'auto',
+        left: `${left}px`,
+        // Room left for the list once the search box is counted.
+        listMax: Math.max(120, Math.min(320, room - 64)),
+    };
+
+    // The button scrolled out of sight: close rather than float over something else.
+    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        close();
+    }
 }
+
+function onPointerDown(e: PointerEvent) {
+    const target = e.target as Node;
+    if (!panel.value?.contains(target) && !button.value?.contains(target)) {
+        close();
+    }
+}
+
+function onKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+        close();
+    }
+}
+
+function listen(on: boolean) {
+    const method = on ? 'addEventListener' : 'removeEventListener';
+    window[method]('scroll', position, true);
+    window[method]('resize', position);
+    document[method]('pointerdown', onPointerDown as EventListener, true);
+    document[method]('keydown', onKey as EventListener);
+}
+
+async function toggle() {
+    if (open.value) {
+        close();
+
+        return;
+    }
+
+    query.value = '';
+    open.value = true;
+    position();
+    loadSuggestions();
+    listen(true);
+    await nextTick();
+    searchBox.value?.focus();
+}
+
+function close() {
+    if (!open.value) {
+        return;
+    }
+    open.value = false;
+    query.value = '';
+    listen(false);
+}
+
+onBeforeUnmount(() => listen(false));
 
 function choose(id: number | null) {
     emit('update:modelValue', id);
-    open.value = false;
-    query.value = '';
+    close();
 }
 </script>
 
 <template>
     <div class="relative">
-        <div v-if="open" class="fixed inset-0 z-40" @click="open = false" />
-        <button type="button"
+        <button ref="button" type="button"
             class="flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-2 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
             @click="toggle">
             <span v-if="selected" class="truncate text-left">{{ selected.name }}</span>
             <span v-else class="truncate text-muted-foreground">Select ZRA code…</span>
             <svg class="ml-1 h-4 w-4 shrink-0 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-if="open" class="absolute z-50 mt-1 w-80 rounded-md border border-input bg-popover text-sm shadow-lg">
+        <p v-if="hint && !modelValue && best" class="mt-1 text-xs text-muted-foreground">
+            Suggested: <span class="font-mono">{{ best.code }}</span> {{ best.label }}
+            <button type="button" class="ml-1 font-medium text-primary hover:underline" @click="best.take()">Use this</button>
+        </p>
+        <Teleport to="body">
+        <div v-if="open" ref="panel" class="fixed z-50 w-80 rounded-md border border-input bg-popover text-sm text-popover-foreground shadow-lg"
+            :style="{ top: place.top, bottom: place.bottom, left: place.left }">
             <div class="border-b border-input p-2">
-                <input v-model="query" type="text" autofocus
+                <input ref="searchBox" v-model="query" type="text"
                     :placeholder="zraSearch ? 'Search ZRA’s list: name or code…' : 'Type to filter…'"
                     class="w-full rounded-sm border border-input bg-transparent px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-ring" />
             </div>
-            <ul class="max-h-64 overflow-y-auto">
+            <ul class="overflow-y-auto overscroll-contain" :style="{ maxHeight: `${place.listMax}px` }">
+                <template v-if="!query.trim() && hasSuggestions">
+                    <li class="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Suggested</li>
+                    <li v-for="c in suggestions.used" :key="`u${c.id}`">
+                        <button type="button" class="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-accent" @click="takeLocal(c)">
+                            <span class="w-20 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground">{{ c.hs_code }}</span>
+                            <span class="leading-snug">{{ c.name }}<span class="block text-xs text-muted-foreground">Used for {{ c.product }}</span></span>
+                        </button>
+                    </li>
+                    <li v-for="c in suggestions.zra" :key="`z${c.code}`">
+                        <button type="button" class="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-accent" @click="pickZra(c)">
+                            <span class="w-20 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground">{{ c.code }}</span>
+                            <span class="leading-snug">{{ c.name }}</span>
+                        </button>
+                    </li>
+                    <li v-for="c in suggestions.local" :key="`l${c.id}`">
+                        <button type="button" class="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-accent" @click="takeLocal(c)">
+                            <span class="w-20 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground">{{ c.hs_code }}</span>
+                            <span class="leading-snug">{{ c.name }}</span>
+                        </button>
+                    </li>
+                    <li class="border-b border-input" />
+                </template>
                 <li>
                     <button type="button" class="flex w-full items-center gap-2 px-3 py-2 italic text-muted-foreground hover:bg-accent" @click="choose(null)">— None</button>
                 </li>
@@ -157,5 +332,6 @@ function choose(id: number | null) {
                 <li v-if="error" class="px-3 py-2 text-destructive">{{ error }}</li>
             </ul>
         </div>
+        </Teleport>
     </div>
 </template>

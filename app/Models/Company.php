@@ -49,6 +49,7 @@ class Company extends Model
         'zra_stock_moves_synced_at',
         'zra_purchases_synced_at',
         'zra_imports_synced_at',
+        'zra_auto_submit',
         'vsdc_mode',
         'vsdc_bridge_seen_at',
         'vsdc_bridge_version',
@@ -109,6 +110,7 @@ class Company extends Model
         'zra_stock_moves_synced_at'  => 'datetime',
         'zra_purchases_synced_at' => 'datetime',
         'zra_imports_synced_at' => 'datetime',
+        'zra_auto_submit' => 'boolean',
     ];
 
     /** How long a bridge setup code (and the installer carrying it) stays valid. */
@@ -294,6 +296,18 @@ class Company extends Model
     public function userCount(): int
     {
         return $this->members()->wherePivot('is_active', true)->count() + 1; // +1 for owner
+    }
+
+    /** Whether the company's plan includes a feature; a trial includes them all (as EnsurePlanFeature). */
+    public function hasFeature(string $feature): bool
+    {
+        if ($this->isOnTrial()) {
+            return true;
+        }
+
+        $plan = $this->activeSubscription?->plan;
+
+        return $plan !== null && \App\Services\PlanFeatures::has($plan->slug, $feature);
     }
 
     public function isOnTrial(): bool

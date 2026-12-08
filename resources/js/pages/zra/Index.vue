@@ -22,6 +22,7 @@ interface Company {
     vsdc_mrc_no: string | null;
     vsdc_status: string | null;
     vsdc_last_seen_at: string | null;
+    zra_auto_submit: boolean;
 }
 
 interface Failure {
@@ -126,6 +127,10 @@ function resendLogged() {
 
 function syncCodes() {
     router.post('/zra/codes/sync', {}, { preserveScroll: true });
+}
+
+function setAutoSubmit(on: boolean) {
+    router.post('/zra/auto-submit', { on }, { preserveScroll: true });
 }
 
 function reportStock() {
@@ -395,6 +400,25 @@ function issueSetupCode() {
             </Card>
 
             <!-- ZRA code lists -->
+            <Card>
+                <CardHeader>
+                    <CardTitle>Sending documents to ZRA</CardTitle>
+                    <CardDescription>
+                        When on, an invoice is sent to ZRA as soon as it is issued, and a bill as soon as it is approved. A document ZRA
+                        cannot take yet is still issued, and the reason is shown; send it later with Submit to ZRA.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent class="flex items-center justify-between gap-4">
+                    <p class="text-sm">
+                        <template v-if="company.zra_auto_submit"><span class="font-medium">Automatic</span>: issued invoices and approved bills go straight to ZRA.</template>
+                        <template v-else><span class="font-medium">Manual</span>: use Submit to ZRA on each invoice and bill.</template>
+                    </p>
+                    <Button v-if="canManage" variant="outline" @click="setAutoSubmit(!company.zra_auto_submit)">
+                        {{ company.zra_auto_submit ? 'Switch to manual' : 'Send automatically' }}
+                    </Button>
+                </CardContent>
+            </Card>
+
             <Card>
                 <CardHeader>
                     <CardTitle>ZRA code lists</CardTitle>

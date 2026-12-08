@@ -207,7 +207,7 @@ function submit() {
 
                         <div class="col-span-2 space-y-2">
                             <Label>ZRA classification code</Label>
-                            <ZraClassPicker v-model="form.cls_code_id" :item-type="form.item_type" :options="clsOptions" :zra-search="zraClassSearch" />
+                            <ZraClassPicker v-model="form.cls_code_id" :item-type="form.item_type" :options="clsOptions" :zra-search="zraClassSearch" :suggest-from="form.name" hint />
                         </div>
                     </CardContent>
                 </Card>

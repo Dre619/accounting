@@ -316,15 +316,17 @@ class ManualSectionSeeder extends Seeder
 
                 ### Preparing products
 
-                Each line sent to ZRA needs a **ZRA item type** (goods or service) and a **ZRA classification code**. Set them on your products, or on each line. Type in the classification picker to search ZRA's list. The tax rate on a line sets its ZRA VAT category: Standard 16% (A), Zero-Rated (C3), Zero-Rated Exports (C1) or Exempt (D).
+                Each line sent to ZRA needs a **ZRA item type** (goods or service) and a **ZRA classification code**. Set them once on each product: lines for the product take its code, item type and VAT rate. CloudOne suggests a code from the product's name (**Suggested: … Use this** under the field); check it fits, or type in the classification picker to search ZRA's list. A code chosen on a line for a product without one is kept on the product. The tax rate on a line sets its ZRA VAT category: Standard 16% (A), Zero-Rated (C3), Zero-Rated Exports (C1) or Exempt (D).
 
                 CloudOne registers each item with ZRA automatically, with a permanent item code, the first time it is used.
 
                 ### Submitting documents
 
-                - **Invoices:** issue the invoice, then choose **Submit to ZRA**. Record any payment first: the payment method sent to ZRA follows the payments on the invoice. For a business customer, enter the **ZRA purchase code** they give you.
+                - **Invoices:** issuing an invoice sends it to ZRA. If ZRA can't take it yet (say a line has no classification code), it is still issued and a message says why: fix it, then choose **Submit to ZRA**. The payment method sent to ZRA follows the payments recorded by then, so for a sale paid on the spot choose **Issue and record payment** on the draft: it records the payment first, and ZRA sees cash or mobile money rather than credit. For a business customer, enter the **ZRA purchase code** they give you.
                 - **Credit notes:** open the invoice, choose **Credit Note**, pick a refund reason and the quantities, then **Submit to ZRA**. The invoice must be on ZRA first.
-                - **Bills:** approve the bill, then choose **Submit to ZRA**.
+                - **Bills:** approving a bill sends it to ZRA.
+
+                To send documents yourself instead, choose **Switch to manual** under **Sending documents to ZRA** on the ZRA Smart Invoice page, then use **Submit to ZRA** on each one.
 
                 Once accepted, the printed document shows the ZRA receipt number, SDC ID, MRC number, signature and a QR code that opens ZRA's receipt check page. An invoice on ZRA can't be edited or voided: correct it with a credit note.
 

@@ -9,9 +9,11 @@ use App\Models\Invoice;
 use App\Models\ServiceCode;
 use App\Services\DocumentPdfService;
 use App\Services\InvoiceService;
+use App\Services\PaymentService;
 use App\Services\Vsdc\ZraReceiptQr;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
@@ -90,6 +92,10 @@ class InvoiceController extends Controller
                 ...Company::PAYMENT_DETAIL_FIELDS,
             ),
             'zraQueue' => $invoice->vsdcRequest?->toStatusArray(),
+            // For Issue and record payment on a draft.
+            'bankAccounts' => $invoice->status === 'draft'
+                ? $request->user()->currentCompany->accounts()->bankAccounts()->active()->orderBy('code')->get(['id', 'code', 'name'])
+                : [],
             'zraQr'    => app(ZraReceiptQr::class)->dataUri($invoice),
             'creditNotes' => $invoice->creditNotes()
                 ->orderBy('id')
@@ -134,8 +140,55 @@ class InvoiceController extends Controller
     {
         $this->authorise($request, $invoice);
         $this->service->send($invoice);
+        $zra = app(\App\Services\Vsdc\ZraAutoSubmit::class)->invoice($invoice->fresh());
 
-        return back()->with('success', "Invoice {$invoice->invoice_number} marked as sent.");
+        return back()->with(
+            $zra && str_starts_with($zra, 'It was not') ? 'warning' : 'success',
+            trim("Invoice {$invoice->invoice_number} marked as sent. {$zra}"),
+        );
+    }
+
+    /**
+     * Issue a draft invoice and record its payment in one step, so that the invoice
+     * reaches ZRA (when sent automatically) with the payment method it was paid by,
+     * not as a credit sale.
+     */
+    public function issueAndPay(Request $request, Invoice $invoice, PaymentService $payments): RedirectResponse
+    {
+        $this->authorise($request, $invoice);
+        abort_unless($invoice->status === 'draft', 422, 'Only a draft invoice can be issued with its payment.');
+
+        $company = $request->user()->currentCompany;
+        $data = $request->validate([
+            'amount'             => ['required', 'numeric', 'min:0.01', 'max:'.(float) $invoice->total],
+            'method'             => ['required', 'in:cash,bank_transfer,cheque,airtel_money,mtn_money,zamtel_money,other'],
+            'payment_date'       => ['required', 'date'],
+            'deposit_account_id' => ['required', 'integer', \Illuminate\Validation\Rule::exists('accounts', 'id')->where('company_id', $company->id)->where('is_bank_account', true)],
+            'reference'          => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $payment = DB::transaction(function () use ($invoice, $company, $data, $payments) {
+            $this->service->send($invoice);
+
+            return $payments->record($company, [
+                'type'               => 'receipt',
+                'contact_id'         => $invoice->contact_id,
+                'payment_date'       => $data['payment_date'],
+                'amount'             => $data['amount'],
+                'method'             => $data['method'],
+                'reference'          => $data['reference'] ?? null,
+                'deposit_account_id' => $data['deposit_account_id'],
+                'notes'              => "Paid on issue of invoice {$invoice->invoice_number}",
+                'allocations'        => [['type' => 'invoice', 'id' => $invoice->id, 'amount' => $data['amount']]],
+            ]);
+        });
+
+        $zra = app(\App\Services\Vsdc\ZraAutoSubmit::class)->invoice($invoice->fresh());
+
+        return back()->with(
+            $zra && str_starts_with($zra, 'It was not') ? 'warning' : 'success',
+            trim("Invoice {$invoice->invoice_number} issued and payment {$payment->payment_number} recorded. {$zra}"),
+        );
     }
 
     public function void(Request $request, Invoice $invoice): RedirectResponse

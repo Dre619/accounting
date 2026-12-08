@@ -107,8 +107,12 @@ class BillController extends Controller
     {
         $this->authorise($request, $bill);
         $this->service->approve($bill);
+        $zra = app(\App\Services\Vsdc\ZraAutoSubmit::class)->bill($bill->fresh());
 
-        return back()->with('success', 'Bill approved and posted to accounts.');
+        return back()->with(
+            $zra && str_starts_with($zra, 'It was not') ? 'warning' : 'success',
+            trim("Bill approved and posted to accounts. {$zra}"),
+        );
     }
 
     public function void(Request $request, Bill $bill): RedirectResponse

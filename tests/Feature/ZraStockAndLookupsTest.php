@@ -212,7 +212,7 @@ class ZraStockAndLookupsTest extends TestCase
     public function test_movements_before_a_product_is_first_reported_are_covered_by_that_report(): void
     {
         $product = $this->product(10, classified: false);
-        $this->sell($product, 4);
+        app(StockService::class)->adjustStock($product->fresh(), 6, ['description' => 'Stock take']);
 
         $this->assertSame(0, $this->report(), 'no classification, nothing reported');
 
