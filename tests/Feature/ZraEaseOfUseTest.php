@@ -224,11 +224,116 @@ class ZraEaseOfUseTest extends TestCase
 
     public function test_a_company_not_on_smart_invoice_is_not_sent(): void
     {
-        $this->company->update(['vsdc_initialized' => false]);
+        $this->company->update(['vsdc_mode' => 'direct', 'vsdc_url' => null, 'vsdc_initialized' => false]);
 
         $invoice = $this->draftInvoice(['item_type' => 'goods']);
         $this->post("/invoices/{$invoice->id}/send")->assertSessionHas('success', "Invoice {$invoice->invoice_number} marked as sent.");
         $this->assertSame(0, VsdcRequest::count());
+    }
+
+    public function test_an_invoice_issued_before_the_device_is_initialised_says_so(): void
+    {
+        $this->company->update(['vsdc_initialized' => false, 'vsdc_sdc_id' => null, 'vsdc_mrc_no' => null, 'vsdc_bridge_mode' => 'sandbox']);
+
+        $invoice = $this->draftInvoice(['item_type' => 'goods', 'cls_code_id' => $this->cement->id]);
+        $this->post("/invoices/{$invoice->id}/send")->assertSessionHas('warning',
+            "Invoice {$invoice->invoice_number} marked as sent. It was not sent to ZRA: the device is not initialised yet. Initialise it on the ZRA Smart Invoice page, then use Submit to ZRA.");
+
+        $this->assertSame('sent', $invoice->fresh()->status);
+        $this->assertSame(0, VsdcRequest::count());
+    }
+
+    // ── Test runs: Log only mode before the device is initialised ──────────────
+
+    private function inLogOnlyMode(): void
+    {
+        $this->company->update(['vsdc_initialized' => false, 'vsdc_sdc_id' => null, 'vsdc_mrc_no' => null, 'vsdc_bridge_mode' => 'log']);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function pollAs(string $mode): array
+    {
+        return $this->withHeader('Authorization', 'Bearer '.$this->token)
+            ->postJson('/api/vsdc-bridge/poll', ['agent_version' => '1.1.0', 'hostname' => 'PC', 'mode' => $mode])
+            ->assertOk()->json('jobs');
+    }
+
+    private function logAll(array $jobs): void
+    {
+        foreach ($jobs as $job) {
+            $this->withHeader('Authorization', 'Bearer '.$this->token)
+                ->postJson("/api/vsdc-bridge/jobs/{$job['id']}/result", ['logged' => true])->assertOk();
+        }
+    }
+
+    public function test_in_log_only_mode_an_issued_invoice_is_passed_to_the_bridge_as_a_test_run(): void
+    {
+        $this->inLogOnlyMode();
+        $invoice = $this->draftInvoice(['item_type' => 'goods', 'cls_code_id' => $this->cement->id]);
+
+        $this->post("/invoices/{$invoice->id}/send")->assertSessionHas('success', fn ($m) => str_contains($m, 'marked as sent. Test run: the VSDC Bridge is in Log only mode'));
+
+        $jobs = $this->pollAs('log');
+        $sale = collect($jobs)->firstWhere('endpoint', '/trnsSales/saveSales');
+        $this->assertNotNull($sale);
+        $this->assertSame(1, $sale['payload']['invcNo']);
+        $this->logAll($jobs);
+
+        // Logged, marked as a test run, and nothing on the invoice says it reached ZRA
+        $request = VsdcRequest::where('kind', VsdcRequest::KIND_SALE)->sole();
+        $this->assertSame(VsdcRequest::STATUS_LOGGED, $request->status);
+        $this->assertTrue($request->dry_run);
+        $invoice->refresh();
+        $this->assertNull($invoice->zra_submitted_at);
+        $this->assertNull($invoice->zra_invc_no);
+        $this->assertSame(0, (int) $this->company->fresh()->vsdc_last_sale_invc_no);
+        $this->get("/invoices/{$invoice->id}")->assertInertia(fn ($page) => $page->where('zraQueue.dry_run', true)->where('zraQueue.status', 'logged'));
+    }
+
+    public function test_an_approved_bill_and_submit_to_zra_work_as_test_runs_too(): void
+    {
+        $this->inLogOnlyMode();
+        $bill = app(BillService::class)->store($this->company, [
+            'contact_id' => $this->supplier->id, 'bill_number' => '78',
+            'issue_date' => now()->toDateString(), 'due_date' => now()->addDays(30)->toDateString(),
+            'items'      => [['description' => 'Cement', 'quantity' => 5, 'unit_price' => 90, 'account_id' => $this->account('5000') ?: null,
+                'item_type' => 'goods', 'cls_code_id' => $this->cement->id]],
+        ]);
+        $this->post("/bills/{$bill->id}/approve")->assertSessionHas('success', fn ($m) => str_contains($m, 'Test run:'));
+        $this->assertTrue(VsdcRequest::where('kind', VsdcRequest::KIND_PURCHASE)->sole()->dry_run);
+
+        // An invoice issued before (e.g. with automatic sending off) can be sent as a test run by hand
+        $this->company->update(['zra_auto_submit' => false]);
+        $invoice = $this->draftInvoice(['item_type' => 'goods', 'cls_code_id' => $this->cement->id]);
+        $this->post("/invoices/{$invoice->id}/send");
+        $this->post("/invoices/{$invoice->id}/zra-submit")->assertSessionHas('success', fn ($m) => str_contains($m, 'Test run:'));
+        $this->assertTrue(VsdcRequest::where('kind', VsdcRequest::KIND_SALE)->sole()->dry_run);
+    }
+
+    public function test_test_runs_are_never_sent_for_real(): void
+    {
+        $this->inLogOnlyMode();
+        $logged = $this->draftInvoice(['item_type' => 'goods', 'cls_code_id' => $this->cement->id]);
+        $this->post("/invoices/{$logged->id}/send");
+        $this->logAll($this->pollAs('log'));
+
+        // Resend logged leaves the test run alone, and says how to send it
+        $this->post('/zra/bridge/resend-logged')->assertSessionHas('success', fn ($m) => str_contains($m, 'Test runs are not resent'));
+        $this->assertSame(VsdcRequest::STATUS_LOGGED, $logged->vsdcRequest()->first()->status);
+
+        // One still waiting when the bridge is switched to Sandbox is dropped, not sent
+        $waiting = $this->draftInvoice(['item_type' => 'goods', 'cls_code_id' => $this->cement->id]);
+        $this->post("/invoices/{$waiting->id}/send");
+        $this->assertSame([], $this->pollAs('sandbox'));
+        $this->assertNull($waiting->vsdcRequest()->first());
+
+        // Once initialised, Submit to ZRA sends it for real, with a number of its own
+        $this->company->update(['vsdc_initialized' => true, 'vsdc_sdc_id' => 'SDC001', 'vsdc_mrc_no' => 'MRC001']);
+        $this->post("/invoices/{$logged->id}/zra-submit")->assertSessionHas("success", fn ($m) => str_contains($m, "The VSDC bridge will submit it to ZRA"));
+        $sale = collect($this->pollAs('sandbox'))->firstWhere('endpoint', '/trnsSales/saveSales');
+        $this->assertSame(1, $sale['payload']['invcNo']);
+        $this->assertFalse(VsdcRequest::findOrFail($sale['id'])->dry_run);
+        $this->assertSame(1, (int) $logged->fresh()->zra_invc_no);
     }
     // ── Issue and record payment ────────────────────────────────────────────
 

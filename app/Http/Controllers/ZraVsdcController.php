@@ -233,11 +233,15 @@ class ZraVsdcController extends Controller
 
     public function resendLogged(Request $request): RedirectResponse
     {
-        $count = $this->bridgeQueue->resendLogged($this->managedCompany($request));
+        $company = $this->managedCompany($request);
+        $count = $this->bridgeQueue->resendLogged($company);
+        $testRuns = $company->vsdcRequests()->where('status', VsdcRequest::STATUS_LOGGED)->where('dry_run', true)->exists()
+            ? ' Test runs are not resent: once the device is initialised, use Submit to ZRA on those invoices and bills.'
+            : '';
 
-        return back()->with('success', $count === 0
+        return back()->with('success', ($count === 0
             ? 'Nothing to resend.'
-            : "{$count} logged request(s) queued again. Make sure the bridge is no longer in Log only mode.");
+            : "{$count} logged request(s) queued again. Make sure the bridge is no longer in Log only mode.").$testRuns);
     }
 
     /**
@@ -284,7 +288,9 @@ class ZraVsdcController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        return back()->with('success', "Invoice {$invoice->invoice_number} queued. The VSDC bridge will submit it to ZRA.");
+        return back()->with('success', $invoice->company->isVsdcTestRun()
+            ? "Invoice {$invoice->invoice_number}: ".\App\Services\Vsdc\ZraAutoSubmit::TEST_RUN
+            : "Invoice {$invoice->invoice_number} queued. The VSDC bridge will submit it to ZRA.");
     }
 
     private function canManage(Request $request, Company $company): bool

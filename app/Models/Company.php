@@ -331,6 +331,19 @@ class Company extends Model
         return $this->tax_regime === 'turnover';
     }
 
+    /**
+     * True while the bridge is in Log only mode and the device is not initialised yet: invoices
+     * and bills can then be passed to the bridge as test runs, which it logs and never sends.
+     */
+    public function isVsdcTestRun(): bool
+    {
+        return $this->usesVsdcBridge()
+            && $this->vsdc_bridge_mode === 'log'
+            && $this->hasVsdcRoute()
+            && (bool) $this->vsdc_bhf_id
+            && ! $this->isVsdcReady();
+    }
+
     public function isVsdcReady(): bool
     {
         return (bool) $this->vsdc_initialized

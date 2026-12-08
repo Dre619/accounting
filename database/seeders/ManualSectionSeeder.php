@@ -310,7 +310,7 @@ class ManualSectionSeeder extends Seeder
                 ### Connecting your VSDC
 
                 1. Open **ZRA Smart Invoice** in the menu and enter your branch ID (`000` for the head office) and the VSDC's device serial number.
-                2. If your VSDC runs on a computer in your office, download the **CloudOne VSDC Bridge** installer on that computer and run it. Click **Connect**, start in **Log only** mode to test, then switch to **Sandbox** or **Live**.
+                2. If your VSDC runs on a computer in your office, download the **CloudOne VSDC Bridge** installer on that computer and run it. Click **Connect**, start in **Log only** mode to test, then switch to **Sandbox** or **Live**. Until the device is initialised, invoices and bills you issue in Log only mode are passed to the bridge as test runs: its log shows what would be sent, and nothing reaches ZRA. Once initialised, use **Submit to ZRA** on them.
                 3. Click **Initialize device**. ZRA returns your SDC ID and MRC number, which are printed on every receipt.
                 4. Click **Fetch from ZRA** to download ZRA's code lists and item classifications.
 

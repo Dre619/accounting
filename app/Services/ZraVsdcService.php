@@ -110,13 +110,13 @@ class ZraVsdcService
     public function submitSale(Invoice $invoice): ?array
     {
         $company = $invoice->company;
-        $this->assertConfigured($company);
+        $testRun = $this->assertConfiguredOrTestRun($company);
 
-        [$payload, $items] = $this->buildSalePayload($invoice, $company);
-        $this->registerItems($company, $items);
+        [$payload, $items] = $this->withPreviewNumbers($testRun, fn () => $this->buildSalePayload($invoice, $company));
+        $this->registerItems($company, $items, $testRun);
 
         if ($company->usesVsdcBridge()) {
-            $this->bridge->enqueue($company, VsdcRequest::KIND_SALE, self::ENDPOINT_SALE, $payload, $invoice);
+            $this->bridge->enqueue($company, VsdcRequest::KIND_SALE, self::ENDPOINT_SALE, $payload, $invoice, $testRun);
 
             return null;
         }
@@ -161,13 +161,13 @@ class ZraVsdcService
     public function submitPurchase(Bill $bill): ?array
     {
         $company = $bill->company;
-        $this->assertConfigured($company);
+        $testRun = $this->assertConfiguredOrTestRun($company);
 
-        [$payload, $items] = $this->buildPurchasePayload($bill, $company);
-        $this->registerItems($company, $items);
+        [$payload, $items] = $this->withPreviewNumbers($testRun, fn () => $this->buildPurchasePayload($bill, $company));
+        $this->registerItems($company, $items, $testRun);
 
         if ($company->usesVsdcBridge()) {
-            $this->bridge->enqueue($company, VsdcRequest::KIND_PURCHASE, self::ENDPOINT_PURCHASE, $payload, $bill);
+            $this->bridge->enqueue($company, VsdcRequest::KIND_PURCHASE, self::ENDPOINT_PURCHASE, $payload, $bill, $testRun);
 
             return null;
         }
@@ -187,7 +187,7 @@ class ZraVsdcService
      * @param  Collection<int, ZraItem>  $items
      * @throws RuntimeException when the VSDC refuses an item (direct mode)
      */
-    public function registerItems(Company $company, Collection $items): void
+    public function registerItems(Company $company, Collection $items, bool $testRun = false): void
     {
         foreach ($items->unique('id')->whereNull('registered_at') as $item) {
             $payload = $this->buildItemPayload($item, $company);
@@ -199,7 +199,7 @@ class ZraVsdcService
             }
 
             try {
-                $this->bridge->enqueue($company, VsdcRequest::KIND_ITEM, self::ENDPOINT_SAVE_ITEM, $payload, $item);
+                $this->bridge->enqueue($company, VsdcRequest::KIND_ITEM, self::ENDPOINT_SAVE_ITEM, $payload, $item, $testRun);
             } catch (RuntimeException) {
                 // Already being delivered to the VSDC for an earlier document: nothing to add.
             }
@@ -1490,6 +1490,11 @@ class ZraVsdcService
 
         $column = $series === 'purchase' ? 'vsdc_last_pchs_invc_no' : 'vsdc_last_sale_invc_no';
 
+        // A test run shows the number the document would get, without taking it.
+        if ($this->previewNumbers) {
+            return (int) $company->{$column} + 1;
+        }
+
         return DB::transaction(function () use ($document, $company, $column) {
             $next = (int) Company::whereKey($company->id)->lockForUpdate()->value($column) + 1;
             Company::whereKey($company->id)->update([$column => $next]);
@@ -1560,6 +1565,42 @@ class ZraVsdcService
         }
 
         return $body;
+    }
+
+    /**
+     * Like assertConfigured, but lets an invoice or bill through as a test run while the bridge
+     * is in Log only mode and the device is not initialised yet.
+     *
+     * @return bool true for a test run
+     */
+    private function assertConfiguredOrTestRun(Company $company): bool
+    {
+        if ($company->isVsdcTestRun()) {
+            return true;
+        }
+
+        $this->assertConfigured($company);
+
+        return false;
+    }
+
+    /** True while a test run's payload is built: VSDC invoice numbers are shown, not taken. */
+    private bool $previewNumbers = false;
+
+    /**
+     * @template T
+     * @param  callable(): T  $build
+     * @return T
+     */
+    private function withPreviewNumbers(bool $preview, callable $build): mixed
+    {
+        $this->previewNumbers = $preview;
+
+        try {
+            return $build();
+        } finally {
+            $this->previewNumbers = false;
+        }
     }
 
     private function assertConfigured(Company $company): void

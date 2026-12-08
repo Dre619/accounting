@@ -18,14 +18,21 @@ use RuntimeException;
  */
 class ZraAutoSubmit
 {
+    /** What a test run tells the person: the bridge logs the document and ZRA does not get it. */
+    public const TEST_RUN = 'Test run: the VSDC Bridge is in Log only mode, so it will log what would be sent without sending it to ZRA. '
+        .'Once the bridge is set to Sandbox or Live and the device is initialised, use Submit to ZRA.';
+
     public function __construct(private readonly ZraVsdcService $vsdc) {}
 
     /** @return string|null a sentence for the person who issued it, or null when nothing was attempted */
     public function invoice(Invoice $invoice): ?string
     {
         $company = $invoice->company;
-        if (! $this->applies($company) || $invoice->zra_submitted_at || $invoice->vsdcRequest?->isActive()) {
+        if ($invoice->zra_submitted_at || $invoice->vsdcRequest?->isActive()) {
             return null;
+        }
+        if (! $this->applies($company)) {
+            return $this->notReady($company);
         }
 
         if (! $company->usesVsdcBridge()) {
@@ -40,15 +47,18 @@ class ZraAutoSubmit
             return "It was not sent to ZRA: {$e->getMessage()}";
         }
 
-        return 'The VSDC bridge will send it to ZRA.';
+        return $this->bridgeMessage($company);
     }
 
     /** @return string|null a sentence for the person who approved it, or null when nothing was attempted */
     public function bill(Bill $bill): ?string
     {
         $company = $bill->company;
-        if (! $this->applies($company) || $bill->zra_submitted_at || $bill->vsdcRequest?->isActive()) {
+        if ($bill->zra_submitted_at || $bill->vsdcRequest?->isActive()) {
             return null;
+        }
+        if (! $this->applies($company)) {
+            return $this->notReady($company);
         }
 
         if (! $company->usesVsdcBridge()) {
@@ -63,11 +73,31 @@ class ZraAutoSubmit
             return "It was not sent to ZRA: {$e->getMessage()}";
         }
 
-        return 'The VSDC bridge will send it to ZRA.';
+        return $this->bridgeMessage($company);
+    }
+
+    /**
+     * Why a company that has started setting up Smart Invoice could not send, so a document is
+     * never issued in silence. Null when it has not set ZRA up or has turned automatic sending off.
+     */
+    private function notReady(Company $company): ?string
+    {
+        if (! $company->zra_auto_submit || ! $company->hasFeature('zra_vsdc') || ! $company->hasVsdcRoute() || $company->isVsdcReady()) {
+            return null;
+        }
+
+
+        return 'It was not sent to ZRA: the device is not initialised yet. '
+            .'Initialise it on the ZRA Smart Invoice page, then use Submit to ZRA.';
     }
 
     private function applies(Company $company): bool
     {
-        return (bool) $company->zra_auto_submit && $company->isVsdcReady() && $company->hasFeature('zra_vsdc');
+        return (bool) $company->zra_auto_submit && ($company->isVsdcReady() || $company->isVsdcTestRun()) && $company->hasFeature('zra_vsdc');
+    }
+
+    private function bridgeMessage(Company $company): string
+    {
+        return $company->isVsdcTestRun() ? self::TEST_RUN : 'The VSDC bridge will send it to ZRA.';
     }
 }

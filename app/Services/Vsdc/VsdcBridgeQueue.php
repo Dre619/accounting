@@ -29,7 +29,7 @@ class VsdcBridgeQueue
      *
      * @throws RuntimeException when the same call is already on its way to the VSDC
      */
-    public function enqueue(Company $company, string $kind, string $endpoint, array $payload, ?Model $document = null): VsdcRequest
+    public function enqueue(Company $company, string $kind, string $endpoint, array $payload, ?Model $document = null, bool $testRun = false): VsdcRequest
     {
         $existing = VsdcRequest::query()
             ->where('company_id', $company->id)
@@ -59,6 +59,7 @@ class VsdcBridgeQueue
             'endpoint'   => $endpoint,
             'payload'    => $payload,
             'status'     => VsdcRequest::STATUS_QUEUED,
+            'dry_run'    => $testRun,
         ]);
 
         if ($document) {
@@ -82,8 +83,20 @@ class VsdcBridgeQueue
         $limit = max(1, min($limit, self::MAX_BATCH));
 
         return DB::transaction(function () use ($company, $limit) {
+            // Test runs are only for a bridge that logs: once it sends for real, drop those not yet logged.
+            if ($company->vsdc_bridge_mode !== 'log') {
+                VsdcRequest::query()
+                    ->where('company_id', $company->id)
+                    ->where('dry_run', true)
+                    ->where(fn ($q) => $q
+                        ->where('status', VsdcRequest::STATUS_QUEUED)
+                        ->orWhere(fn ($q) => $q->where('status', VsdcRequest::STATUS_DELIVERING)->where('leased_until', '<', now())))
+                    ->delete();
+            }
+
             $due = VsdcRequest::query()
                 ->where('company_id', $company->id)
+                ->when($company->vsdc_bridge_mode !== 'log', fn ($q) => $q->where('dry_run', false))
                 ->where(fn ($q) => $q
                     ->where(fn ($q) => $q
                         ->where('status', VsdcRequest::STATUS_QUEUED)
@@ -128,7 +141,8 @@ class VsdcBridgeQueue
 
     private function requeueWithStatus(Company $company, string $status): int
     {
-        $requests = $company->vsdcRequests()->where('status', $status)->get();
+        // A test run is never sent for real: the document is submitted again instead.
+        $requests = $company->vsdcRequests()->where('status', $status)->where('dry_run', false)->get();
 
         $requests->each(fn (VsdcRequest $request) => $request->requeue($request->payload));
 

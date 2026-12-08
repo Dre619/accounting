@@ -157,7 +157,9 @@ class BillController extends Controller
             return back()->with('error', $e->getMessage());
         }
 
-        return back()->with('success', 'Bill queued. The VSDC bridge will submit it to ZRA.');
+        return back()->with('success', $bill->company->isVsdcTestRun()
+            ? 'Bill: '.\App\Services\Vsdc\ZraAutoSubmit::TEST_RUN
+            : 'Bill queued. The VSDC bridge will submit it to ZRA.');
     }
 
     public function destroy(Request $request, Bill $bill): RedirectResponse

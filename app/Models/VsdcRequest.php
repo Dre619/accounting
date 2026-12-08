@@ -55,13 +55,14 @@ class VsdcRequest extends Model
     private const BACKOFF_MINUTES = [1, 2, 5, 10, 30, 60, 120];
 
     protected $fillable = [
-        'company_id', 'kind', 'endpoint', 'payload', 'status', 'attempts',
+        'company_id', 'kind', 'endpoint', 'payload', 'status', 'dry_run', 'attempts',
         'next_attempt_at', 'leased_until', 'http_status', 'response', 'error', 'completed_at',
     ];
 
     protected $casts = [
         'payload'         => 'array',
         'response'        => 'array',
+        'dry_run'         => 'boolean',
         'attempts'        => 'integer',
         'http_status'     => 'integer',
         'next_attempt_at' => 'datetime',
@@ -84,6 +85,7 @@ class VsdcRequest extends Model
     {
         return [
             'status'          => $this->status,
+            'dry_run'         => (bool) $this->dry_run,
             'attempts'        => $this->attempts,
             'error'           => $this->error,
             'next_attempt_at' => $this->next_attempt_at?->toIso8601String(),
