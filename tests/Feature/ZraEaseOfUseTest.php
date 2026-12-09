@@ -176,14 +176,55 @@ class ZraEaseOfUseTest extends TestCase
         $this->assertContains('/trnsSales/saveSales', array_column($this->poll(), 'endpoint'));
     }
 
-    public function test_an_invoice_zra_cannot_take_is_still_issued_with_the_reason(): void
+    public function test_a_line_without_a_zra_code_stops_the_invoice_while_it_can_still_be_edited(): void
     {
-        $invoice = $this->draftInvoice(['item_type' => 'goods']);
+        $invoice = $this->draftInvoice(['item_type' => 'service']);
 
-        $this->post("/invoices/{$invoice->id}/send")->assertSessionHas('warning', fn ($m) => str_contains($m, 'marked as sent. It was not sent to ZRA: Item "Cement" is missing a ZRA classification code'));
+        $this->post("/invoices/{$invoice->id}/send")->assertSessionHas('error',
+            'Line "Cement" has no ZRA classification code, which ZRA needs. Edit the invoice, choose a code for that line, then try again.');
+        $this->assertSame('draft', $invoice->fresh()->status);
 
-        $this->assertSame('sent', $invoice->fresh()->status);
+        $this->post("/invoices/{$invoice->id}/issue-and-pay", ['amount' => 10, 'method' => 'cash', 'payment_date' => now()->toDateString(), 'deposit_account_id' => $this->bank()])
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'has no ZRA classification code'));
+        $this->assertSame('draft', $invoice->fresh()->status);
         $this->assertSame([], $this->poll());
+    }
+
+    public function test_an_issued_invoice_missing_a_code_gets_it_on_its_page(): void
+    {
+        $service = ServiceCode::create(['name' => 'Website design services', 'hs_code' => '81112100']);
+        $invoice = $this->draftInvoice(['item_type' => 'service']);
+        app(InvoiceService::class)->send($invoice); // issued before this check existed
+
+        $this->get("/invoices/{$invoice->id}")->assertInertia(fn ($page) => $page->where('zraCodes.lines.0.description', 'Cement'));
+
+        $line = $invoice->items()->sole();
+        $this->post("/invoices/{$invoice->id}/items/{$line->id}/zra-code", ['item_type' => 'service', 'cls_code_id' => $service->id])
+            ->assertSessionHas('success', 'ZRA code set for "Cement".');
+        $this->assertSame($service->id, (int) $line->fresh()->cls_code_id);
+        $this->get("/invoices/{$invoice->id}")->assertInertia(fn ($page) => $page->where('zraCodes', null));
+
+        // and it can then go to ZRA
+        $this->post("/invoices/{$invoice->id}/zra-submit")->assertSessionHas('success');
+        $this->assertContains('/trnsSales/saveSales', array_column($this->poll(), 'endpoint'));
+    }
+
+    public function test_once_on_zra_a_lines_code_cannot_be_changed(): void
+    {
+        $invoice = $this->draftInvoice(['item_type' => 'goods', 'cls_code_id' => $this->cement->id]);
+        app(InvoiceService::class)->send($invoice);
+        $invoice->forceFill(['zra_submitted_at' => now()])->save();
+        $line = $invoice->items()->sole();
+
+        $this->post("/invoices/{$invoice->id}/items/{$line->id}/zra-code", ['item_type' => 'goods', 'cls_code_id' => $this->cement->id])
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'already with ZRA'));
+    }
+
+    public function test_in_log_only_mode_the_invoice_form_offers_zra_codes(): void
+    {
+        $this->company->update(['vsdc_initialized' => false, 'vsdc_sdc_id' => null, 'vsdc_mrc_no' => null, 'vsdc_bridge_mode' => 'log']);
+
+        $this->get('/invoices/create')->assertInertia(fn ($page) => $page->where('vsdcEnabled', true));
     }
 
     public function test_an_approved_bill_goes_to_zra(): void

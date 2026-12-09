@@ -168,7 +168,7 @@ class PurchaseOrderController extends Controller
                 ->orderBy('code')->get(['id', 'code', 'name']),
             'taxRates'     => $company->taxRates()->active()->vat()
                 ->orderBy('name')->get(['id', 'name', 'code', 'rate']),
-            'vsdcEnabled'  => (bool) $company->vsdc_initialized,
+            'vsdcEnabled'  => $company->usesZraCodes(),
             'goodsCodes'   => GoodsCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'serviceCodes' => ServiceCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'products'     => $company->products()->active()->orderBy('name')

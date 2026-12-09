@@ -88,6 +88,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::resource('invoices', InvoiceController::class);
             Route::post('invoices/{invoice}/send', [InvoiceController::class, 'send'])->name('invoices.send');
             Route::post('invoices/{invoice}/issue-and-pay', [InvoiceController::class, 'issueAndPay'])->name('invoices.issue-and-pay');
+            Route::post('invoices/{invoice}/items/{item}/zra-code', [\App\Http\Controllers\ZraLineCodeController::class, 'invoice'])->whereNumber('item')->name('invoices.items.zra-code');
             Route::post('invoices/{invoice}/void', [InvoiceController::class, 'void'])->name('invoices.void');
             Route::get('invoices/{invoice}/print', [InvoiceController::class, 'print'])->name('invoices.print');
 
@@ -109,6 +110,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::post('bills/{bill}/void', [BillController::class, 'void'])->name('bills.void');
                 Route::get('bills/{bill}/print', [BillController::class, 'print'])->name('bills.print');
                 Route::post('bills/{bill}/zra-submit', [BillController::class, 'submitZra'])->name('bills.zra-submit');
+                Route::post('bills/{bill}/items/{item}/zra-code', [\App\Http\Controllers\ZraLineCodeController::class, 'bill'])->whereNumber('item')->name('bills.items.zra-code');
 
                 Route::resource('purchase-orders', \App\Http\Controllers\PurchaseOrderController::class);
                 Route::get('purchase-orders/{purchaseOrder}/print', [\App\Http\Controllers\PurchaseOrderController::class, 'print'])->name('purchase-orders.print');

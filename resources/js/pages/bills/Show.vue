@@ -8,13 +8,15 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import type { ZraQueue } from '@/components/ZraQueueNotice.vue';
 import ZraQueueNotice from '@/components/ZraQueueNotice.vue';
+import type { ZraCodesPanel } from '@/components/ZraMissingCodes.vue';
+import ZraMissingCodes from '@/components/ZraMissingCodes.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import * as bills from '@/routes/bills';
 
 interface Item { id: number; description: string; quantity: string; unit_price: string; discount_percent: string; subtotal: string; tax_amount: string; total: string; tax_rate: { name: string }|null; account: { code: string; name: string }|null }
 interface Bill { id: number; bill_number: string|null; status: string; issue_date: string; due_date: string; reference: string|null; notes: string|null; subtotal: string; tax_amount: string; discount_amount: string; total: string; amount_paid: string; amount_due: string; zra_submitted_at: string|null; zra_confirmation_no: string|null; contact: { name: string; tpin: string|null }; items: Item[] }
 
-const props = defineProps<{ bill: Bill; company: { name: string }; zraQueue: ZraQueue | null }>();
+const props = defineProps<{ bill: Bill; company: { name: string }; zraQueue: ZraQueue | null; zraCodes: ZraCodesPanel | null }>();
 
 const zraBusy = computed(() => props.zraQueue?.status === 'queued' || props.zraQueue?.status === 'delivering');
 
@@ -61,6 +63,7 @@ function submitToZra()   { if (confirm('Submit this bill to ZRA as a purchase co
             </div>
 
             <ZraQueueNotice v-if="!bill.zra_submitted_at" :queue="zraQueue" />
+            <ZraMissingCodes v-if="zraCodes" :key="zraCodes.lines.map(l => l.id).join()" :panel="zraCodes" document="bill" :url="(line) => `/bills/${bill.id}/items/${line}/zra-code`" />
 
             <Card>
                 <CardContent class="p-8 space-y-8">

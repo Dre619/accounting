@@ -344,6 +344,12 @@ class Company extends Model
             && ! $this->isVsdcReady();
     }
 
+    /** True when documents go to ZRA, for real or as test runs: their lines then need ZRA codes. */
+    public function usesZraCodes(): bool
+    {
+        return $this->isVsdcReady() || $this->isVsdcTestRun();
+    }
+
     public function isVsdcReady(): bool
     {
         return (bool) $this->vsdc_initialized

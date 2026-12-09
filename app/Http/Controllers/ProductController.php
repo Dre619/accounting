@@ -168,7 +168,7 @@ class ProductController extends Controller
             'goodsCodes'   => GoodsCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'serviceCodes' => ServiceCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             // ZRA's units, once its code lists are fetched (empty until then).
-            'zraClassSearch' => $company->vsdc_initialized && \App\Models\ZraItemClass::query()->exists(),
+            'zraClassSearch' => $company->usesZraCodes() && \App\Models\ZraItemClass::query()->exists(),
             'zraQtyUnits'  => $this->options(app(ZraCodeBook::class)->quantityUnits()),
             'zraPkgUnits'  => $this->options(app(ZraCodeBook::class)->packingUnits()),
         ];

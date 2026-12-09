@@ -24,6 +24,30 @@ class ZraAutoSubmit
 
     public function __construct(private readonly ZraVsdcService $vsdc) {}
 
+    /**
+     * Checked before an invoice is issued or a bill approved: once issued it can no longer be
+     * edited, so a line ZRA would refuse for want of a classification code is caught while it
+     * is still a draft.
+     *
+     * @return string|null what to fix, or null when the document can go ahead
+     */
+    public function missingCode(Invoice|Bill $document): ?string
+    {
+        $company = $document->company;
+        if (! $company->hasFeature('zra_vsdc') || ! $company->usesZraCodes()) {
+            return null;
+        }
+
+        $line = $document->items()->whereNull('cls_code_id')->value('description');
+        if ($line === null) {
+            return null;
+        }
+
+        $what = $document instanceof Invoice ? 'invoice' : 'bill';
+
+        return "Line \"{$line}\" has no ZRA classification code, which ZRA needs. Edit the {$what}, choose a code for that line, then try again.";
+    }
+
     /** @return string|null a sentence for the person who issued it, or null when nothing was attempted */
     public function invoice(Invoice $invoice): ?string
     {

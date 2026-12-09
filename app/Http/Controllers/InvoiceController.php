@@ -92,6 +92,8 @@ class InvoiceController extends Controller
                 ...Company::PAYMENT_DETAIL_FIELDS,
             ),
             'zraQueue' => $invoice->vsdcRequest?->toStatusArray(),
+            // Codes the lines of an issued invoice still need before it can go to ZRA.
+            'zraCodes' => app(\App\Services\Vsdc\ZraLineCodes::class)->panel($invoice),
             // For Issue and record payment on a draft.
             'bankAccounts' => $invoice->status === 'draft'
                 ? $request->user()->currentCompany->accounts()->bankAccounts()->active()->orderBy('code')->get(['id', 'code', 'name'])
@@ -139,6 +141,9 @@ class InvoiceController extends Controller
     public function send(Request $request, Invoice $invoice): RedirectResponse
     {
         $this->authorise($request, $invoice);
+        if ($invoice->status === 'draft' && ($missing = app(\App\Services\Vsdc\ZraAutoSubmit::class)->missingCode($invoice))) {
+            return back()->with('error', $missing);
+        }
         $this->service->send($invoice);
         $zra = app(\App\Services\Vsdc\ZraAutoSubmit::class)->invoice($invoice->fresh());
 
@@ -157,6 +162,9 @@ class InvoiceController extends Controller
     {
         $this->authorise($request, $invoice);
         abort_unless($invoice->status === 'draft', 422, 'Only a draft invoice can be issued with its payment.');
+        if ($missing = app(\App\Services\Vsdc\ZraAutoSubmit::class)->missingCode($invoice)) {
+            return back()->with('error', $missing);
+        }
 
         $company = $request->user()->currentCompany;
         $data = $request->validate([
@@ -259,8 +267,8 @@ class InvoiceController extends Controller
                 : $company->taxRates()->active()->vat()
                     ->orderBy('name')
                     ->get(['id', 'name', 'code', 'rate']),
-            'vsdcEnabled'  => (bool) $company->vsdc_initialized,
-            'zraClassSearch' => $company->vsdc_initialized && \App\Models\ZraItemClass::query()->exists(),
+            'vsdcEnabled'  => $company->usesZraCodes(),
+            'zraClassSearch' => $company->usesZraCodes() && \App\Models\ZraItemClass::query()->exists(),
             'goodsCodes'   => GoodsCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'serviceCodes' => ServiceCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'products'     => $company->products()->active()->orderBy('name')

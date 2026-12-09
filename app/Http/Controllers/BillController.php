@@ -79,6 +79,7 @@ class BillController extends Controller
             'bill'     => $bill,
             'company'  => $request->user()->currentCompany->only('name', 'address', 'city', 'tpin'),
             'zraQueue' => $bill->vsdcRequest?->toStatusArray(),
+            'zraCodes' => app(\App\Services\Vsdc\ZraLineCodes::class)->panel($bill),
         ]);
     }
 
@@ -106,6 +107,9 @@ class BillController extends Controller
     public function approve(Request $request, Bill $bill): RedirectResponse
     {
         $this->authorise($request, $bill);
+        if ($bill->status === 'draft' && ($missing = app(\App\Services\Vsdc\ZraAutoSubmit::class)->missingCode($bill))) {
+            return back()->with('error', $missing);
+        }
         $this->service->approve($bill);
         $zra = app(\App\Services\Vsdc\ZraAutoSubmit::class)->bill($bill->fresh());
 
@@ -183,8 +187,8 @@ class BillController extends Controller
                 ->orderBy('code')->get(['id', 'code', 'name']),
             'taxRates'     => $company->taxRates()->active()->vat()
                 ->orderBy('name')->get(['id', 'name', 'code', 'rate']),
-            'vsdcEnabled'  => (bool) $company->vsdc_initialized,
-            'zraClassSearch' => $company->vsdc_initialized && \App\Models\ZraItemClass::query()->exists(),
+            'vsdcEnabled'  => $company->usesZraCodes(),
+            'zraClassSearch' => $company->usesZraCodes() && \App\Models\ZraItemClass::query()->exists(),
             'goodsCodes'   => GoodsCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'serviceCodes' => ServiceCode::orderBy('name')->get(['id', 'name', 'hs_code']),
             'products'     => $company->products()->active()->orderBy('name')

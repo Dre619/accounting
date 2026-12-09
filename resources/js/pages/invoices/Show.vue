@@ -12,6 +12,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import type { ZraQueue } from '@/components/ZraQueueNotice.vue';
 import ZraQueueNotice from '@/components/ZraQueueNotice.vue';
+import type { ZraCodesPanel } from '@/components/ZraMissingCodes.vue';
+import ZraMissingCodes from '@/components/ZraMissingCodes.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import * as invoices from '@/routes/invoices';
 
@@ -52,6 +54,7 @@ interface CreditNoteRow { id: number; credit_note_number: string; issue_date: st
 
 const props = defineProps<{
     invoice: Invoice; company: Company; zraQueue: ZraQueue | null; zraQr: string | null; creditNotes: CreditNoteRow[];
+    zraCodes: ZraCodesPanel | null;
     bankAccounts: { id: number; code: string; name: string }[];
 }>();
 
@@ -202,6 +205,7 @@ function emailInvoice() {
             </div>
 
             <ZraQueueNotice v-if="!invoice.zra_submitted_at" :queue="zraQueue" />
+            <ZraMissingCodes v-if="zraCodes" :key="zraCodes.lines.map(l => l.id).join()" :panel="zraCodes" document="invoice" :url="(line) => `/invoices/${invoice.id}/items/${line}/zra-code`" />
 
             <!-- Invoice document -->
             <Card>
